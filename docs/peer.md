@@ -40,3 +40,26 @@ the peer. Never expose the local peer admin operations through an incoming Comma
 
 Treat complete SDP signals as confidential. Convey over an authenticated orchestrator route.
 Do not log, commit or paste cleartext signals in chat. No binary artifacts belong in signaling.
+
+`peerId` is a UUID v4 string. `PeerStatus` contains `{peerId: string, reviewId: string,
+state: "idle" | "offered" | "connecting" | "ready" | "closed" | "revoked" | "expired" | "failed", error?: string}`.
+`PeerOffer` and `PeerAnswer` are JSON serializable and have `peerId` and `reviewId` fields.
+See [the wire types](../src/peer/types.ts) for the full definitions.
+
+## Phase 0 experiment
+
+Run `bun install --frozen-lockfile && bun build --compile index.ts --outfile probe && sh loopback.sh`
+in `experiments/peer`. The two launcher commands exit after writing encrypted signaling, while
+detached workers await retrieval. Each sends independent random bytes, hashes the received
+artifact and checks the peer's SHA-256 acknowledgement. For two hosts, in fresh private
+directories run `./probe key` on B, `./probe offer "$publicKey"` on A, `./probe answer "$offer"`
+on B, then `./probe connect "$answer"` on A. Check `./probe status` on both after a few seconds.
+Only the public key and encrypted outputs cross the orchestrator. Remove the private
+state directories afterwards. Workers stop on completion or after three minutes.
+
+On 2026-12-30 both Linux x86_64 (TrizumBox) and macOS 26.2 arm64 (TrizumBook Pro)
+with Bun 1.5.0 verified 16,000 bytes each way using separately compiled peers,
+direct host ICE and T3 messages. No public STUN, TURN or hosted signaling was used.
+The answer launcher exited before retrieval. The agent relayed its answer during its
+turn, so the exact post-turn retrieval check remains open. Use werift for production.
+The experiment's jose package protects probe signaling only.
