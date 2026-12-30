@@ -17,6 +17,7 @@ export function useStrip(
   { item: { variants }, activeId, choices, onActive }: MediaStripProps,
   target: Size,
   expanded: boolean,
+  hasControls: boolean,
 ) {
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -28,7 +29,13 @@ export function useStrip(
   );
   const count = variants.length;
   const storyboard = variants.some((v) => v.artifacts.length > 1);
-  const layout = compareLayout(room, target, count, storyboard);
+  // Keep the strip centered while swiping between interactive and static cards.
+  const layout = compareLayout(
+    { width: room.width, height: room.height - (hasControls ? 52 : 0) },
+    target,
+    count,
+    storyboard,
+  );
   const scrollable = !expanded && !layout.fits;
   const animate = useRef(false);
 

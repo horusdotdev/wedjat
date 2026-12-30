@@ -72,6 +72,45 @@
   outline: 3px solid var(--accent);
   outline-offset: -3px;
 }
+.media-options {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  flex: none;
+  margin-bottom: 8px;
+}
+.media-screen {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.media-screen select {
+  appearance: none;
+  background: var(--paper);
+  max-width: min(100%, 260px);
+  text-overflow: ellipsis;
+  padding-inline: 16px 38px;
+}
+.media-screen svg {
+  position: absolute;
+  right: 12px;
+  pointer-events: none;
+}
+.media-theme {
+  display: flex;
+  background: var(--tint);
+  border-radius: 99px;
+}
+.media-theme button {
+  color: var(--muted);
+}
+.media-theme button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
 .media-track {
   flex: none;
   display: flex;
@@ -184,12 +223,38 @@
   gap: 9px;
   flex-shrink: 1;
 }
-.media-choice > span:last-child,
+.media-name,
+.media-name > span,
 .media-caption strong,
 .media-tools strong {
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.media-strip[role="region"] .media-card[data-suggested="true"] .media-plane {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.media-card[data-suggested="true"] .media-choice {
+  padding-inline: 10px;
+  gap: 6px;
+}
+.media-name small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--accent);
+}
+.media-name small svg {
+  width: 12px;
+  height: 12px;
+}
+.media-choice[aria-pressed="true"] small {
+  color: inherit;
 }
 .media-check {
   flex: none;
@@ -243,6 +308,15 @@
   opacity: 1;
   background: var(--ink);
   transform: scale(1.35);
+}
+.media-pages > button svg {
+  color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.media-pages > button[aria-current="true"] svg {
+  fill: var(--accent);
+  transform: scale(1.2);
 }
 .media-strip[role="dialog"] {
   position: fixed;
@@ -330,7 +404,7 @@
   }
 }
 @media (hover: hover) and (pointer: fine) {
-  .media-strip button:enabled:hover {
+  .media-strip button:enabled:not([aria-pressed="true"]):hover {
     background-color: var(--tint);
   }
   .media-caption .media-choice[aria-pressed="true"]:hover,

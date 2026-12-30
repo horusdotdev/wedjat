@@ -8,12 +8,14 @@ import {
   Minus,
   Plus,
   RotateCw,
+  Sparkles,
   X,
 } from "lucide-react";
 import { Press } from "../web/controls";
 import { Evidence, label, Placeholder, ready } from "./Evidence";
 import type { MediaStripProps } from "./index";
 import type { Size } from "./layout";
+import { usePreviewControls } from "./PreviewControls";
 import { useStrip } from "./useStrip";
 import { useViewer } from "./useViewer";
 import "./media.css";
@@ -31,7 +33,7 @@ export default function MediaStrip(props: MediaStripProps) {
 
 function Comparison(props: MediaStripProps) {
   const {
-    item: { variants, scope, kind, title },
+    item: { variants, scope, kind, title, suggestion },
     choices,
     onChoose,
     assetUrl,
@@ -60,10 +62,14 @@ function Comparison(props: MediaStripProps) {
       (scope.width ? Math.round((scope.width * source.height) / source.width) || 1 : source.height),
   };
   const [frames, setFrames] = useState<number[]>([]);
+  const { controls, register, recentScreens, theme } = usePreviewControls(scope.theme);
+  const assets = variants.map((variant, i) => variant.artifacts[frames[i] ?? 0]?.id);
+  const comparisonControls = controls(assets);
   const { root, track, index, layout, scrollable, show, storyboard } = useStrip(
     props,
     target,
     expanded,
+    !!comparisonControls,
   );
   const current = variants[index];
   const count = variants.length;
@@ -159,6 +165,7 @@ function Comparison(props: MediaStripProps) {
             {variants.map((variant) => (
               <option key={variant.id} value={variant.id}>
                 {label(variant)}
+                {suggestion?.choices.includes(variant.id) && " · Suggested"}
               </option>
             ))}
           </select>
@@ -171,7 +178,10 @@ function Comparison(props: MediaStripProps) {
           </button>
         </>
       ) : (
-        <strong>{label(current)}</strong>
+        <strong>
+          {label(current)}
+          {suggestion?.choices.includes(current.id) && " · Suggested"}
+        </strong>
       )}
     </div>
   );
@@ -244,6 +254,7 @@ function Comparison(props: MediaStripProps) {
             </div>
           </div>
         )}
+        {expanded || scrollable ? controls([assets[index]]) : comparisonControls}
         <div
           ref={track}
           className="media-track"
@@ -266,10 +277,21 @@ function Comparison(props: MediaStripProps) {
             const asset = variant.artifacts[page];
             const pages = variant.artifacts.length;
             const selected = choices.includes(variant.id);
+            const suggested = suggestion?.choices.includes(variant.id);
             const viewing = expanded && index === i;
             const available = ready(variant);
             const choose = kind === "concept" && onChoose && available;
-            const caption = !available || count > 1 || choose;
+            const caption = !available || count > 1 || choose || suggested;
+            const description = (
+              <span className="media-name">
+                <span>{name}</span>
+                {suggested && (
+                  <small>
+                    <Sparkles /> Suggested
+                  </small>
+                )}
+              </span>
+            );
             const openPreview = () => open(i, document.activeElement as HTMLElement);
             return (
               <div
@@ -277,6 +299,8 @@ function Comparison(props: MediaStripProps) {
                 className="media-card"
                 role="group"
                 aria-label={name}
+                aria-description={suggested ? "Suggested" : undefined}
+                data-suggested={suggested}
                 hidden={expanded && !viewing}
                 style={!expanded ? { width: layout.card } : undefined}
               >
@@ -311,6 +335,9 @@ function Comparison(props: MediaStripProps) {
                         asset={asset}
                         url={assetUrl(asset.id)}
                         {...target}
+                        register={register}
+                        recentScreens={recentScreens}
+                        theme={theme}
                         visible={index === i || (!expanded && !scrollable)}
                         title={name + (pages > 1 ? " · Frame " + (page + 1) : "")}
                         expanded={expanded}
@@ -354,6 +381,7 @@ function Comparison(props: MediaStripProps) {
                     {choose ? (
                       <Press
                         className="media-choice"
+                        label={name}
                         pressed={selected}
                         onPress={() => {
                           show(i);
@@ -361,10 +389,10 @@ function Comparison(props: MediaStripProps) {
                         }}
                       >
                         <span className="media-check">{selected && <Check />}</span>
-                        <span>{name}</span>
+                        {description}
                       </Press>
                     ) : (
-                      caption && <strong title={name}>{name}</strong>
+                      caption && <strong title={name}>{description}</strong>
                     )}
                     {available && (
                       <button
@@ -393,9 +421,12 @@ function Comparison(props: MediaStripProps) {
                     key={variant.id}
                     aria-current={index === i}
                     aria-label={"Show " + label(variant)}
+                    aria-description={
+                      suggestion?.choices.includes(variant.id) ? "Suggested" : undefined
+                    }
                     onClick={() => show(i, true)}
                   >
-                    <span />
+                    {suggestion?.choices.includes(variant.id) ? <Sparkles /> : <span />}
                   </button>
                 ))
               : switcher}

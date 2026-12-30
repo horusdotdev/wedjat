@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { CircleAlert, Clock3, RefreshCw } from "lucide-react";
 import type { Asset, Variant } from "../contracts";
 import type { Size } from "./layout";
+import { currentScreen, readOptions, type PrototypeSettings } from "./PreviewControls";
 
 export function label(variant: Variant) {
   const role = variant.role === "after" ? "After" : variant.role === "before" ? "Before" : "";
@@ -25,15 +26,25 @@ export function Placeholder({ variant }: { variant: Variant }) {
   );
 }
 
-type PreviewProps = Size & { url: string; title: string };
+type PreviewProps = Size & PrototypeSettings & { url: string; title: string };
 
 interface LoadedPrototype {
   Preview: typeof import("../isolation").InteractivePreview;
   html: string;
+  options: ReturnType<typeof readOptions>;
 }
 
 // Load the renderer only for HTML and keep the live frame stable across edits.
-const Prototype = memo(function Prototype({ url, width, height, title }: PreviewProps) {
+const Prototype = memo(function Prototype({
+  id,
+  url,
+  width,
+  height,
+  title,
+  register,
+  recentScreens,
+  theme,
+}: PreviewProps & { id: string }) {
   const [data, setData] = useState<LoadedPrototype>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
@@ -47,14 +58,17 @@ const Prototype = memo(function Prototype({ url, width, height, title }: Preview
         ]);
         if (!response.ok) throw new Error("Preview unavailable");
         const html = await response.text();
-        if (!controller.signal.aborted) setData({ Preview: InteractivePreview, html });
+        if (controller.signal.aborted) return;
+        const options = readOptions(html);
+        register(id, options);
+        setData({ Preview: InteractivePreview, html, options });
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       }
     }
     void read();
     return () => controller.abort();
-  }, [url, attempt]);
+  }, [id, url, attempt, register]);
   if (failed)
     return (
       <LoadError
@@ -70,7 +84,16 @@ const Prototype = memo(function Prototype({ url, width, height, title }: Preview
         Loading preview…
       </div>
     );
-  return <data.Preview html={data.html} width={width} height={height} title={title} />;
+  return (
+    <data.Preview
+      html={data.html}
+      width={width}
+      height={height}
+      title={title}
+      screen={currentScreen(data.options, recentScreens)}
+      theme={data.options.themed ? theme : undefined}
+    />
+  );
 });
 
 function LoadError({ onRetry }: { onRetry: () => void }) {
@@ -104,6 +127,7 @@ export function Evidence({
   expanded,
   open,
   onSize,
+  ...settings
 }: EvidenceProps) {
   const [failed, setFailed] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -112,7 +136,16 @@ export function Evidence({
   }, [visible]);
   if (failed) return <LoadError onRetry={() => setFailed(false)} />;
   if (asset.mime === "text/html")
-    return <Prototype url={url} width={width} height={height} title={title} />;
+    return (
+      <Prototype
+        id={asset.id}
+        url={url}
+        width={width}
+        height={height}
+        title={title}
+        {...settings}
+      />
+    );
   if (asset.mime.startsWith("video/")) {
     return (
       <video

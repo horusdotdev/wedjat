@@ -13,6 +13,7 @@ const item: Item = {
   scope: { width: 375, height: 812 },
   publishedAt: 1,
   producer: "fixture",
+  suggestion: { choices: ["2", "3"], reason: "Pair the overview with a detailed map." },
   variants: [
     { id: "1", title: "Alpine", artifacts: [image, { ...image, id: "second" }] },
     { id: "2", title: "Atlas", artifacts: [{ id: "live", mime: "text/html", size: 1 }] },

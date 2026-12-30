@@ -191,3 +191,100 @@ test("inspects a desktop screenshot at native size even beyond 6× fit", async (
   await expect(button("Actual size (100%)")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(width).toBe(2880);
 });
+
+test("marks all suggested alternatives independently from the reviewer's choice", async ({
+  page,
+}) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const name of ["Atlas", "Field"]) {
+    await expect(page.getByRole("group", { name, exact: true })).toHaveAccessibleDescription(
+      "Suggested",
+    );
+    await expect(button("Show " + name)).toHaveAccessibleDescription("Suggested");
+    await expect(button(name)).toContainText("Suggested");
+    await expect(button(name)).toHaveAttribute("aria-pressed", "false");
+  }
+  await button("Field").tap();
+  await expect(button("Field")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("Field")).toContainText("Suggested");
+  await button("Show Alpine").tap();
+  await button("Alpine").tap();
+  await expect(button("Alpine")).not.toContainText("Suggested");
+  await expect(button("Alpine")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("Field")).toHaveAttribute("aria-pressed", "false");
+  await button("Expand Alpine").tap();
+  const variants = page.getByRole("combobox", { name: "Variant" });
+  await expect(variants.locator("option[value='2']")).toHaveText("Atlas · Suggested");
+});
+
+test("discovers only declared options without activating HTML or loading resources", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route("https://assets.test/**", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("https://review.test/live", (route) =>
+    route.fulfill({
+      contentType: "application/octet-stream",
+      body: `<!doctype html>
+      <!-- <meta name="wedjat-screen" content="comment"> -->
+      <script>if (typeof location !== "undefined" && location.hostname === "review.test")
+        document.body.dataset.activated = "yes";
+        const text = '<meta name="wedjat-screen" content="script">';
+      </script>
+      <meta name="wedjat-screen" content="home" data-label="Home &amp; garden">
+      <meta name="wedjat-screen" content="home" data-label="Duplicate">
+      <meta name="wedjat-screen" content=" ">
+      <meta content="map" name="wedjat-screen">
+      <meta name="wedjat-theme" content="dark">
+      <link rel="stylesheet" href="https://assets.test/styles">
+      <iframe src="https://assets.test/frame"></iframe>
+      <img src="https://assets.test/photo">
+      <p>Map</p>`,
+    }),
+  );
+  await page.reload();
+  const controls = page.getByRole("group", { name: "Prototype controls" });
+  await expect(page.frameLocator("iframe").getByText("Map")).toBeAttached();
+  await expect(controls).toHaveCount(0);
+  await page.getByRole("button", { name: "Show Atlas" }).tap();
+  const screen = controls.getByRole("combobox");
+  await expect(screen).toHaveValue("home");
+  await expect(screen.locator("option")).toHaveText(["Home & garden", "map"]);
+  await expect(controls.getByRole("button")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-activated");
+  expect(requests).toEqual([]);
+  await page.getByRole("button", { name: "Expand Atlas" }).tap();
+  await expect(screen).toBeInViewport();
+  await page.getByRole("button", { name: "Next variant" }).tap();
+  await expect(controls).toHaveCount(0);
+});
+
+test("keeps a single declared screen and exposes only the independent theme controls", async ({
+  page,
+}) => {
+  await page.route("https://review.test/live", (route) =>
+    route.fulfill({
+      contentType: "application/octet-stream",
+      body: `<meta name="wedjat-screen" content="summary">
+      <meta name="wedjat-theme" content="light dark">
+      <output></output>
+      <script>
+        function show() {
+          document.querySelector("output").textContent = window.wedjat.screen + " " + window.wedjat.theme;
+        }
+        show();
+        window.addEventListener("wedjatchange", show);
+      </script>`,
+    }),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Show Atlas" }).tap();
+  const output = page.frameLocator("iframe").locator("output");
+  await expect(output).toHaveText("summary light");
+  await expect(page.getByRole("combobox", { name: "Prototype screen" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Dark prototype" }).tap();
+  await expect(output).toHaveText("summary dark");
+});
