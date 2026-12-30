@@ -1,0 +1,40 @@
+# Install Wedjat and optional domain integrations
+
+Only install when requested. Use Python 3.9 or newer from a trusted Wedjat checkout. Run these commands from the repository root. Set `SKILLS` to an existing skills directory recognized by the host. The installer has no default destination.
+
+```sh
+SKILLS="$HOME/.agents/skills"
+python3 examples/install-skills.py install "$SKILLS" --integrate all --dry-run
+python3 examples/install-skills.py install "$SKILLS" --integrate all
+```
+
+Omit `--integrate all` for the shared skill alone. Replace `all` with space-separated names such as `product-concepts first-use-testing` to select a subset. Each selected skill must already have its own regular `SKILL.md` file with matching frontmatter. The shared copy includes the bootstrap script, which downloads the pinned executable on first use. The installer itself runs offline.
+
+The installer appends each selected paragraph below in a marked section. Existing outputs and workflows remain available when Wedjat is unavailable or the user wants only the original output. Reload the host's skills to discover the new copy. Running the same installation again leaves it unchanged.
+
+## Undo or update
+
+```sh
+python3 examples/install-skills.py uninstall "$SKILLS" --dry-run
+python3 examples/install-skills.py uninstall "$SKILLS"
+```
+
+Uninstall removes the recorded sections and the managed shared copy. It preserves unrelated edits to the domain files, cached binaries and review data. To change the selection or version, uninstall first and then install again. The installer refuses unmanaged destinations, links, missing selected skills, and changes to managed sections or shared files. Preserve any local edits and reconcile the reported conflict before retrying. Avoid editing the files during installation.
+
+To check the workflow without writing to the original skills, run `python3 examples/test-skill-install.py "$SKILLS"` against a directory containing all four domain skills. It reads their entrypoints and exercises the installer on temporary copies only.
+
+## product-concepts
+
+> When a shared visual decision is requested and `wedjat` is available, use it to publish the visual kit by screen and scope. Reuse direction IDs across the flow. Keep the inline presentation and decision prompts. Record submitted choices and outstanding requests separately. Choosing a direction leaves implementation for a separate instruction.
+
+## usability-review
+
+> For shared triage with `wedjat`, publish each verified finding with its evidence, basis and verification steps alongside the report. Use submitted selections from the designated human to scope follow-up. Publish each fix as a linked change with matched before and after evidence for a new decision. Keep PR and merge authorization separate.
+
+## first-use-testing
+
+> If a human review is requested, use `wedjat` after independent attempts to present sanitized observations and suggested responses. Keep participants away from the comparison, success checks and recommendations. Separate simulation, human observations and untested outcomes. Retest changed surfaces with fresh participants.
+
+## project-personas
+
+> When a role-based design decision needs shared review, use `wedjat` to compare options in anonymized scenarios. Label hypotheses, coverage and dissent. Keep cards, source evidence and private success checks with the coordinator. Leave the decision to the human and skip publication for card creation alone.

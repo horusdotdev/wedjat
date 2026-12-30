@@ -1,0 +1,106 @@
+# Code mode examples
+
+Run from the repository root with the compiled executable or set `WEDJAT` to an installed one. These JavaScript files are async function bodies for `wedjat run`. The two PNGs are fictional mockups rendered at twice the target pixel density. No user trial or live product capture is implied.
+
+For an optional local setup, see [installing and removing the shared skill and domain integrations](../skills/wedjat/references/integrations.md). The Python installer runs separately from code mode.
+
+## Publish a review
+
+Pick one command. Each creates an independent review and returns its ID and loopback origin. The owner remains available after the script exits.
+
+```sh
+WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
+"$WEDJAT" run examples/product-concepts.js
+"$WEDJAT" run examples/usability-review.js
+"$WEDJAT" run examples/first-use-testing.js
+"$WEDJAT" run examples/project-personas.js
+```
+
+The concepts compare two labels. The audit asks whether to address an issue. The first-use debrief illustrates how to report a prediction without claiming completion. The persona example asks two independent questions and explains one tentative suggestion.
+
+## Collect a decision and show the change
+
+Use the audit's returned ID as `REVIEW_ID`. This example creates a **local decision link** for one designated human in a new private directory. Give only that person access to the file. The origin alone grants no access. For another device, follow [private handoff](../skills/wedjat/references/operations.md).
+
+```sh
+export REVIEW_ID='replace-with-the-audit-id'
+export DECISION_MAKER='audit-owner'
+INVITE_DIR="$(mktemp -d)" || exit 1
+export INVITE_DIR
+"$WEDJAT" run <<'JS'
+const { writeFile } = await import("node:fs/promises")
+const review = await wedjat.open(process.env.REVIEW_ID)
+const invite = await review.invite({ author: process.env.DECISION_MAKER, access: "decide" })
+await writeFile(process.env.INVITE_DIR + "/link.txt", invite, { mode: 0o600, flag: "wx" })
+JS
+```
+
+Open the URL from `$INVITE_DIR/link.txt` privately. Send feedback on the finding. Read a summary without printing notes or acknowledging work. Set `SINCE` to a previously processed page cursor to continue later.
+
+```sh
+"$WEDJAT" run examples/feedback.js
+```
+
+To **acknowledge delivery**, set `INBOX_DIR` to an absolute, private directory you own outside the repository. This separate example stores up to 50 submissions at a time in `$INBOX_DIR/$REVIEW_ID.sqlite`, acknowledges them and advances a local checkpoint. Reuse the same directory and run again until the returned count is zero. Keep this database private. Dispatch work separately, deduplicating by submission or request ID.
+
+```sh
+"$WEDJAT" run examples/receive.js
+```
+
+After the designated human submits approval, publish a **new** change once. The example checks the latest submitted decision on the current finding revision. Open the same review to judge the result separately.
+
+```sh
+"$WEDJAT" run examples/change.js
+```
+
+When this demo is finished, revoke its invitation and stop its owner. The review remains on disk and `wedjat.resume(id)` can reopen it. To stop another demo, use its own ID and omit the revocation of the audit invitation.
+
+```sh
+"$WEDJAT" run <<'JS'
+const { readFile, unlink } = await import("node:fs/promises")
+const review = await wedjat.open(process.env.REVIEW_ID)
+const file = process.env.INVITE_DIR + "/link.txt"
+await review.revoke(await readFile(file, "utf8"))
+await unlink(file)
+await review.stop()
+JS
+```
+
+## Coordinate a remote producer
+
+The coordinator reserves the second concept for a producer. Use the same version on both hosts and check that `"$WEDJAT" types` exposes the peer API. Each host needs the example files and a fresh private directory for signals. For a one-machine rehearsal, export `WEDJAT_PEER_LOOPBACK=1` before creating the review, use one shared private signal directory and run all steps in order. A rehearsal does not test independent networks.
+
+```sh
+# Coordinator
+WAIT_FOR_PRODUCER=1 "$WEDJAT" run examples/product-concepts.js
+```
+
+On both hosts set `REVIEW_ID` to the new ID. Transfer only the indicated files through an authenticated private host channel. Preserve the contents and restrict access to the intended collaborator. Do not paste signals into messages. Use a fresh exchange if the invitation expires.
+
+```sh
+# Once per host
+export REVIEW_ID='replace-with-the-new-id'
+SIGNAL_DIR="$(mktemp -d)" || exit 1
+export SIGNAL_DIR
+
+# Coordinator
+STEP=invite "$WEDJAT" run examples/remote-producer.js
+
+# Producer, after receiving offer.json in its SIGNAL_DIR
+STEP=accept "$WEDJAT" run examples/remote-producer.js
+
+# Coordinator, after retrieving answer.json from the producer into its own SIGNAL_DIR
+STEP=connect "$WEDJAT" run examples/remote-producer.js
+
+# Producer, on the same host as accept
+STEP=publish "$WEDJAT" run examples/remote-producer.js
+
+# Coordinator, after receiving the revision number
+STEP=verify "$WEDJAT" run examples/remote-producer.js
+STEP=revoke "$WEDJAT" run examples/remote-producer.js
+
+# Producer
+STEP=stop "$WEDJAT" run examples/remote-producer.js
+```
+
+The example keeps the peer daemon available across runner invocations. The producer waits for readiness before publishing its own local file. The coordinator independently checks that both variants have evidence. Remove private signal files after use. See [producer coordination](../skills/wedjat/references/producers.md) for recovery.
