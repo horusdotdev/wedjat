@@ -7,6 +7,7 @@ import type { Principal, Review } from "../contracts";
 import { Authority } from "../core";
 import { mountBrowser } from "../fate/server";
 import type { ReviewerInvite } from "./api";
+import { mountParticipants } from "./participant";
 import { directory, load, lock, store, type Discovery } from "./storage";
 
 type OwnerSecrets = { coordinator: string; reviewer: string; port: number };
@@ -60,10 +61,23 @@ export function serve(id: string) {
     throw new Error("The web bundle is not embedded. Build the executable first.");
   const notify = mountBrowser(app, authority, dir);
   const peers = createLink(dir, authority, notify);
+  const secrets: OwnerSecrets = existsSync(join(dir, "grants.json"))
+    ? load(dir, "grants.json")
+    : {
+        coordinator: authority.issue({
+          author: "coordinator",
+          roles: ["view", "publish", "coordinate", "admin"],
+        }),
+        reviewer: authority.issue(reviewer({ author: "reviewer" })),
+        port: 0,
+      };
+  const participants = mountParticipants(app, authority, secrets.coordinator);
   // Serve only the explicit application bundle. User uploads must go through
   // the capability-checked routes mounted above, even if a path resembles JS.
   app.get("*", (c) => {
-    const file = assets.get(c.req.path === "/" ? "/index.html" : c.req.path);
+    const file = assets.get(
+      c.req.path === "/" || c.req.path === "/try" ? "/index.html" : c.req.path,
+    );
     if (!file) return c.notFound();
     return new Response(file, {
       headers: {
@@ -78,16 +92,6 @@ export function serve(id: string) {
       },
     });
   });
-  const secrets: OwnerSecrets = existsSync(join(dir, "grants.json"))
-    ? load(dir, "grants.json")
-    : {
-        coordinator: authority.issue({
-          author: "coordinator",
-          roles: ["view", "publish", "coordinate", "admin"],
-        }),
-        reviewer: authority.issue(reviewer({ author: "reviewer" })),
-        port: 0,
-      };
   let web: ReturnType<typeof startWeb>;
   try {
     web = startWeb(app, secrets.port, touch);
@@ -143,9 +147,19 @@ export function serve(id: string) {
             return Response.json(null);
           case "invite":
             return Response.json(link(authority.issue(reviewer(body.options))));
+          case "participant":
+            return Response.json(origin + "/try#token=" + participants.issue(body.options));
           case "revoke": {
-            const token = new URLSearchParams(new URL(body.invitation).hash.slice(1)).get("invite");
-            if (!token) throw new Error("Expected a reviewer invitation URL.");
+            const url = new URL(body.invitation);
+            const participant = url.pathname === "/try";
+            const token = new URLSearchParams(url.hash.slice(1)).get(
+              participant ? "token" : "invite",
+            );
+            if (!token) throw new Error("Expected a reviewer or participant invitation URL.");
+            if (participant) {
+              participants.revoke(token);
+              return Response.json(null);
+            }
             authority.revoke(token);
             notify();
             return Response.json(null);

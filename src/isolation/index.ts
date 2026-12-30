@@ -10,13 +10,14 @@ export interface InteractivePreviewProps {
   height: number;
   screen?: string;
   theme?: "light" | "dark";
+  quiet?: boolean;
 }
 
 // A classic blob worker works in opaque origins. LinkeDOM's standalone bundle
 // has one trailing ESM export. Keep its lexical bindings out of the guest global.
 const workerSource =
   "(() => {\n" + dom.replace(/export \{[^}]*\};?\s*$/, "") + "\n" + prototype + "\n})();";
-function frameDocument(html: string) {
+function frameDocument(html: string, quiet?: boolean) {
   const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))));
   const policy = [
     "default-src 'none'",
@@ -31,10 +32,10 @@ function frameDocument(html: string) {
   ].join("; ");
 
   // The trusted renderer never evaluates this string or passes it to an HTML parser.
-  const input = JSON.stringify([workerSource, html]).replaceAll("<", "\\u003c");
+  const input = JSON.stringify([workerSource, html, quiet]).replaceAll("<", "\\u003c");
   return `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="${policy}">
-    <body>Interactive preview unavailable. Ask for a still or recording.
+    <body>${quiet ? "" : "Interactive preview unavailable. Ask for a still or recording."}
     <script nonce="${nonce}">${renderer}\nrenderPreview(...${input});</script>`;
 }
 
@@ -46,8 +47,9 @@ export function InteractivePreview({
   height,
   screen,
   theme,
+  quiet,
 }: InteractivePreviewProps) {
-  const srcDoc = useMemo(() => frameDocument(html), [html]);
+  const srcDoc = useMemo(() => frameDocument(html, quiet), [html, quiet]);
   const ref = useRef<HTMLIFrameElement>(null);
   const configure = useCallback(() => {
     // Opaque origins require "*". Send only public display parameters, never credentials.

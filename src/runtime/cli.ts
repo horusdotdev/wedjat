@@ -38,6 +38,15 @@ Keep the invitation URL private. Forward only the HTTP port. Preserve the
 fragment when replacing the origin. Each person should get their own
 invitation from r.invite({author:'Name',access:'feedback'}).
 
+For a first-use trial, give each participant a separate private link:
+await r.participant({itemId:'welcome', revision:1, variantId:'one'})
+Forward the origin and preserve /try#token=... exactly. The participant
+sees only the selected HTML prototype or PNG, JPEG, WebP or AVIF still.
+artifactIndex defaults to 0. Remove hints from the artifact itself.
+Links expire in one hour by default (expiresAt in epoch ms, max 24 hours).
+Use await r.revoke(url) to end access. Stopping the owner permanently
+invalidates all participant links, even if the review is resumed.
+
 wedjat run <<'JS'
 const r = await wedjat.open('REVIEW_ID')
 return r.feedback.wait({since:0, timeout:30000})

@@ -1,6 +1,6 @@
 // Trusted code in the opaque frame. Worker messages can be arbitrary structured
 // clones. Never parse markup, evaluate scripts, or forward messages to the host.
-self.renderPreview = function (source, html) {
+self.renderPreview = function (source, html, quiet) {
   const tags = new Set(
     (
       "html head body style main section article aside header footer nav div span a button " +
@@ -138,8 +138,9 @@ self.renderPreview = function (source, html) {
     clearTimeout(timeout);
     worker.terminate();
     URL.revokeObjectURL(url);
-    document.documentElement.textContent =
-      "Interactive preview unavailable. Ask for a still or recording.";
+    document.documentElement.textContent = quiet
+      ? ""
+      : "Interactive preview unavailable. Ask for a still or recording.";
   }
   worker.onerror = fail;
   worker.onmessage = ({ data }) => {

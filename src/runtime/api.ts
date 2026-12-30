@@ -25,6 +25,17 @@ export interface ReviewerInvite {
   itemIds?: string[];
 }
 
+/** A private first-use trial scoped to one artifact in one published revision. */
+export interface ParticipantInvite {
+  itemId: string;
+  revision: number;
+  variantId: string;
+  /** Zero-based. Defaults to the first artifact. */
+  artifactIndex?: number;
+  /** Epoch milliseconds. Defaults to one hour, at most one day. Stops with the owner. */
+  expiresAt?: number;
+}
+
 export interface Session extends Review {
   /** Plain loopback origin. Forward this port before appending the invite fragment. */
   origin: string;
@@ -32,6 +43,7 @@ export interface Session extends Review {
   /** Private invitation for the default reviewer. Treat as a secret. */
   url: string;
   invite(options: ReviewerInvite): Promise<string>;
+  participant(options: ParticipantInvite): Promise<string>;
   revoke(invitationUrl: string): Promise<void>;
   publish(items: LocalItem | LocalItem[]): Promise<PublishResult>;
   inspect(): Promise<Snapshot>;

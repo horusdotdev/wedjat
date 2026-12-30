@@ -116,6 +116,7 @@ function session({ owner, details }: { owner: Discovery; details: Details }): Se
     ...details,
     peers: createPeerTools((body) => rpc(owner, body)),
     invite: (options) => rpc(owner, { op: "invite", options }),
+    participant: (options) => rpc(owner, { op: "participant", options }),
     revoke: (invitation) => rpc(owner, { op: "revoke", invitation }),
     inspect: () => call({ op: "snapshot" }),
     history: (itemId) => call({ op: "history", itemId }),
