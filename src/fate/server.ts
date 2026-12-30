@@ -5,7 +5,7 @@ import {
   dataView,
   type SourceRegistry,
 } from "@nkzw/fate/server";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
@@ -13,65 +13,31 @@ import { z } from "zod";
 import type { Authority } from "../core";
 import { AuthorityError } from "../core/validation";
 import { evidenceResponse } from "./assets";
-import { topic, type Read, type Reply, type SessionInfo, type Write } from "./protocol";
+import { topic, type Read, type Reply, type Write } from "./protocol";
+import { canReview, ReviewerSessions, type Session } from "./sessions";
 
 type ReviewerAccess = Pick<Authority, "authenticate" | "review" | "execute" | "asset" | "cursor">;
-interface Session extends SessionInfo {
-  token: string;
-  expiresAt: number;
-  stop: AbortController;
-}
 const exchange = z.strictObject({ invite: z.string().min(1).max(2048).optional() });
 const view = dataView<{ id: string; cursor: number }>(topic)({ id: true, cursor: true });
 const source = { id: "id", view };
 const { createFateServer } = createFateServerTypes<Session>();
 
 /** Call the returned function after an out-of-band commit or revocation. */
-export function mountBrowser(app: Hono, authority: ReviewerAccess): () => void {
+export function mountBrowser(app: Hono, authority: ReviewerAccess, directory?: string): () => void {
   // The host can serve different reviews on different ports. Cookies ignore ports.
   const cookie =
     "wedjat-" + createHash("sha256").update(authority.review.id).digest("hex").slice(0, 24);
-  const sessions = new Map<string, Session>();
+  const sessions = new ReviewerSessions(authority, directory);
   const bus = createLiveEventBus();
   let scheduled = false;
 
-  function drop(key: string, session: Session) {
-    sessions.delete(key);
-    session.stop.abort();
-  }
-
   function lookup(c: Context) {
     const key = getCookie(c, cookie);
-    if (!key) return;
-    const session = sessions.get(key);
-    if (!session) return;
-    if (session.expiresAt > Date.now()) {
-      try {
-        authority.authenticate(session.token);
-        return session;
-      } catch {
-        // Revocation also closes existing streams.
-      }
-    }
-    drop(key, session);
+    if (key) return sessions.lookup(key);
   }
 
   function notify() {
-    for (const [key, session] of sessions) {
-      if (session.expiresAt <= Date.now()) {
-        drop(key, session);
-        continue;
-      }
-      try {
-        const cursor = authority.cursor(session.token);
-        if (cursor > session.cursor) {
-          session.cursor = cursor;
-          bus.emit(topic, session.id);
-        }
-      } catch {
-        drop(key, session);
-      }
-    }
+    sessions.notify((id) => bus.emit(topic, id));
   }
 
   function row(session: Session) {
@@ -168,36 +134,21 @@ export function mountBrowser(app: Hono, authority: ReviewerAccess): () => void {
     if (invite && session?.token !== invite) {
       try {
         const actor = authority.authenticate(invite);
-        if (
-          !actor.roles.includes("view") ||
-          actor.roles.some((role) => role !== "view" && role !== "feedback" && role !== "decide")
-        )
-          return c.body(null, 403);
+        if (!canReview(actor)) return c.body(null, 403);
         const cursor = authority.cursor(invite);
         const expiresAt = Math.min(actor.expiresAt ?? Infinity, Date.now() + 86400000);
-        for (const [key, existing] of sessions) {
-          if (existing.expiresAt <= Date.now()) drop(key, existing);
-        }
-        if (!session && sessions.size >= 256) return c.body(null, 503);
-        if (session) drop(getCookie(c, cookie)!, session);
-        const key = randomUUID();
-        session = {
-          id: randomUUID(),
-          token: invite,
-          cursor,
-          expiresAt,
-          stop: new AbortController(),
-        };
-        sessions.set(key, session);
-        setCookie(c, cookie, key, {
+        const issued = sessions.issue(invite, expiresAt, cursor, getCookie(c, cookie));
+        if (!issued) return c.body(null, 503);
+        session = issued.session;
+        setCookie(c, cookie, issued.cookie, {
           path: "/",
           httpOnly: true,
           sameSite: "Strict",
           expires: new Date(expiresAt),
           secure: c.req.url.startsWith("https:") || c.req.header("X-Forwarded-Proto") === "https",
         });
-      } catch {
-        return c.body(null, 401);
+      } catch (error) {
+        return c.body(null, error instanceof AuthorityError ? 401 : 503);
       }
     }
     return session ? c.json({ id: session.id, cursor: session.cursor }) : c.body(null, 401);

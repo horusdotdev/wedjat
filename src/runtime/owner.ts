@@ -58,7 +58,7 @@ export function serve(id: string) {
   );
   if (!assets.has("/index.html"))
     throw new Error("The web bundle is not embedded. Build the executable first.");
-  const notify = mountBrowser(app, authority);
+  const notify = mountBrowser(app, authority, dir);
   const peers = createLink(dir, authority, notify);
   // Serve only the explicit application bundle. User uploads must go through
   // the capability-checked routes mounted above, even if a path resembles JS.

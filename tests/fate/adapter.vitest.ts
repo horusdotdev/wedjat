@@ -1,11 +1,14 @@
 import { Hono } from "hono";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Principal } from "../../src/contracts";
 import { evidenceResponse } from "../../src/fate/assets";
 import { mountBrowser } from "../../src/fate/server";
 import { AuthorityError } from "../../src/core/validation";
 
-function fixture() {
+function fixture(directory?: string) {
   const grants = new Map<string, Principal>([
     ["one", { author: "A", roles: ["view", "feedback"] }],
     ["two", { author: "B", roles: ["view"] }],
@@ -31,7 +34,7 @@ function fixture() {
     }),
   };
   const app = new Hono();
-  const notify = mountBrowser(app, access);
+  const notify = mountBrowser(app, access, directory);
   return { app, access, grants, notify };
 }
 
@@ -78,7 +81,7 @@ describe("reviewer routes", () => {
     expect(Object.keys(await result.json()).sort()).toEqual(["cursor", "id"]);
   });
 
-  it("resumes reloads, rejects a stale tab after an author switch and re-exchanges after restart", async () => {
+  it("resumes reloads, rejects stale tabs and isolates separate review directories", async () => {
     const { app } = fixture();
     const first = await authorize(app, "one");
     const reload = await exchange(app, undefined, first.cookie);
@@ -129,6 +132,87 @@ describe("reviewer routes", () => {
     expect(access.asset).not.toHaveBeenCalled();
     expect((await exchange(app, undefined, second.cookie)).status).toBe(200);
   });
+});
+
+describe("owner restart", () => {
+  function temporaryReview() {
+    const directory = mkdtempSync(join(tmpdir(), "wedjat-cache-"));
+    const folder = join(directory, "browser-sessions");
+    return {
+      directory,
+      folder,
+      files: () => readdirSync(folder),
+      cleanup: () => rmSync(directory, { recursive: true, force: true }),
+    };
+  }
+
+  it("restores the same tab, replaces a switched author and honors live revocation", async ({
+    onTestFinished,
+  }) => {
+    const { directory, folder, files, cleanup } = temporaryReview();
+    onTestFinished(cleanup);
+    const first = fixture(directory);
+    const token = "test-reviewer-invitation";
+    first.grants.set(token, { author: "A", roles: ["view"] });
+    const auth = await authorize(first.app, token);
+    expect(files()).toHaveLength(1);
+    const path = join(folder, files()[0]);
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const stored = readFileSync(path, "utf8");
+    expect(stored.includes(token)).toBe(false);
+    expect(stored.includes(auth.cookie.split("=")[1])).toBe(false);
+    const second = fixture(directory);
+    second.grants.set(token, { author: "A", roles: ["view"] });
+    const reload = await exchange(second.app, undefined, auth.cookie);
+    expect((await reload.json()).id).toBe(auth["X-Wedjat-Session"]);
+    const replaced = await authorize(second.app, "two", auth.cookie);
+    expect(files()).toHaveLength(1);
+    const third = fixture(directory);
+    third.grants.set(token, { author: "A", roles: ["view"] });
+    expect((await exchange(third.app, undefined, auth.cookie)).status).toBe(401);
+    const stream = await third.app.request("/api/fate/live", { headers: replaced });
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    third.grants.delete("two");
+    third.notify();
+    expect((await reader.read()).done).toBe(true);
+    expect(files()).toHaveLength(0);
+  });
+
+  it.each(["revoked", "modified", "expired offline", "expired online"])(
+    "rejects and purges a %s session",
+    async (reason) => {
+      const { directory, folder, files, cleanup } = temporaryReview();
+      vi.useFakeTimers();
+      try {
+        const owner = fixture(directory);
+        owner.grants.set("one", { author: "A", roles: ["view"], expiresAt: Date.now() + 60000 });
+        const auth = await authorize(owner.app, "one");
+        const path = join(folder, files()[0]);
+        if (reason === "modified") {
+          const row = JSON.parse(readFileSync(path, "utf8"));
+          row.expiresAt += 60000;
+          writeFileSync(path, JSON.stringify(row));
+        }
+        if (reason === "expired offline") vi.setSystemTime(Date.now() + 61000);
+        const resumed = fixture(directory);
+        if (reason === "revoked") resumed.grants.delete("one");
+        if (reason === "expired online") {
+          expect((await exchange(resumed.app, undefined, auth.cookie)).status).toBe(200);
+          vi.advanceTimersByTime(61000);
+        }
+        if (reason.startsWith("expired")) expect(files()).toHaveLength(0);
+        expect((await resumed.app.request("/api/fate/live", { headers: auth })).status).toBe(401);
+        expect((await exchange(resumed.app, undefined, auth.cookie)).status).toBe(401);
+        expect(files()).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+        cleanup();
+      }
+    },
+  );
 });
 
 describe("evidence", () => {
