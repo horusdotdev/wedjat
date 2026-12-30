@@ -1,71 +1,59 @@
-# Implementation plan
+# Implementation and acceptance plan
 
-Proposed sequence · [Technical design](design.md) · [Glossary](../CONTEXT.md)
+[Technical design](design.md) · [Glossary](../CONTEXT.md) · [Development checks](../README.md#development-checks)
 
-The first usable release should let an agent publish real evidence, a human review it through a private forwarded link, and the agent retrieve partial feedback after a restart. Prove that loop before broadening the UI or requiring a second machine.
+Wedjat 0.1.0 supports a local review from publication through partial delivery and restart. A fresh agent reviewed Wedjat itself, and two linked machines exchanged real evidence. The remaining release checks include a browser on a second device using the private forward, publication and installation from the pinned release.
 
 ## 0. Validate assumptions
 
-Run these experiments in parallel. Each produces a reproducible fixture, the tested platform and versions, a result and a decision. No experiment has run yet.
-
-| Experiment | Passing result | If blocked |
-| --- | --- | --- |
-| Portable executable | A Vite+ build embeds a React page in Bun. On a clean host with a read-only install and no runtime or source tree, run stdin and file scripts, create a SQLite record, restart and read it. | Isolate the incompatible dependency. Evaluate a bundled script engine before reconsidering the runtime. |
-| Forwarding and Fate | A second device opens the actual forwarded URL, reads an image, saves a draft and sees a revision notice after reconnect. Confirm the session survives the initiating agent's exit. | Verify cursor-based refresh and a host-supported long-lived process. Report route limitations explicitly. |
-| Artifact isolation | An interactive fixture runs its own buttons and assets yet cannot access review credentials, navigate the parent, read unrelated files or submit feedback. Test direct asset URLs too. | Limit early evidence to passive formats while solving isolation. |
-| Peer viability | Compiled peers on two machines exchange a complete offer and answer through the orchestrator. Child returns its answer and ends its turn before retrieval. Transfer and verify an artifact in both directions. | Test an authorized forwarded transfer path. Keep local work independent of this result. |
-
-The local path depends on the executable and forwarding results. Interactive publication and remote transfers each depend on their corresponding experiment.
+| Experiment                                               | Recorded result                                                                                                                                                                        | Remaining check                                                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Portable executable](../experiments/portable/README.md) | The macOS arm64 Vite+ and Bun probe ran stdin and file scripts, embedded React and recovered SQLite data with an empty PATH and a read-only install.                                   | Repeat on a clean recipient machine for each release target.                                      |
+| [Forwarding and Fate](fate.md)                           | Chromium loaded a protected image, recovered a private draft and showed a live revision through a loopback proxy. The adapter recovered from stream interruption and buffered updates. | Run the [second-device procedure](../tests/forward/README.md) through an actual private forward.  |
+| [Artifact isolation](isolation.md)                       | Chromium, Firefox and WebKit exercised interactive controls, protected downloads and blocked parent and network access.                                                                | Support the documented offline DOM subset. Use stills or recordings for unsupported browser APIs. |
+| [Peer viability](peer.md#phase-0-experiment)             | Separately compiled Linux x64 and macOS arm64 peers exchanged and verified data in both directions using direct WebRTC and orchestrator signaling.                                     | Verify connectivity for each deployment that needs a relay.                                       |
 
 ## 1. Complete one real review
 
-Agree on a small fixture shared by three parallel workstreams. One review contains a section with two independently answerable items, matched stills, one reviewer and one producer.
+**Local review verified.** A producer can publish evidence from a trusted script and exit. The detached owner serves an embedded reviewer and persists decisions. In the [local Chromium rehearsal](../tests/forward/README.md), a new tab recovered a draft and the producer read the submitted note on its original revision. The [runtime tests](../tests/runtime/session.test.ts) verified separate owners, ports, credentials and evidence across restarts.
 
-- **Review authority** owns SQLite migrations, file staging, stable IDs, scope, capability checks, draft versions, submissions, receipts and ordered reads.
-- **Session and code mode** owns launching and resuming one owner, local script execution, structured results, embedded assets and upload helpers.
-- **Review UI** owns the Fate adapter, accessible light and dark layouts, horizontal comparison, a note, approve or discard and one Send feedback action. Use fixture data until the authority is available.
-
-Integrate through the published operations. The first demonstration must use real persistence and real script output. No simulated delivery.
-
-**Exit check** — Publish from a local script. Review one item through the forwarded route. Save, refresh and send. Interrupt the response, retry and confirm one receipt. Restart the owner and retrieve the original feedback by cursor. Verify the other item is untouched. Start a second coordinator and prove its review, port and grants remain separate.
+The [compiled delivery journey](../tests/e2e/delivery.e2e.ts) checks retrying a dropped receipt, reading feedback by cursor and leaving other items untouched. The proxy runs on one host. A browser on another device still needs to load evidence, save, send and reconnect through the host's forwarded URL.
 
 ## 2. Make interruption and collaboration safe
 
-Extend the fixture to hundreds of scoped items. Implement per-author access, conflict resolution, submission previews, change history, scoped deferral and explicit revision switching. Test failure recovery alongside UI work.
+**Authority checks passed.** The [SQLite tests](../tests/core/review.test.ts) cover these cases.
 
-- Submit 25 decisions among hundreds. Retry after a lost response. Exactly 25 entries arrive once, with the remaining items open.
-- Approve 101 dark items and defer 101 light ones. Revise one shared element. Only affected scopes require another decision.
-- Open the same draft twice. Keep both conflicting versions available while five unrelated notes send successfully.
-- Deny browser storage and stop the owner. Pending input remains visible with recovery controls. Restore the owner, save, then restart and verify the acknowledged text.
-- Publish while a reviewer types. The draft stays attached to its original revision. A prior note accompanying a new approval is distinguishable from a newly written instruction.
-- Confirm a publisher cannot read private drafts or make a final call. Revoking access cuts off reads, writes and live updates.
+- A batch of 25 decisions in a 202-item review produces one receipt across restart and retry.
+- Approvals for 101 dark items and deferrals for 101 light ones stay independent when individual scopes change.
+- A stale version blocks its submission. Five unrelated notes can still be sent separately. Each submitted note retains its origin.
+- Publishers cannot read private drafts or make final decisions. A reviewer who loses decision permission cannot withdraw or defer an earlier final decision through a saved draft.
+
+The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switching, revocation, denied browser storage and owner interruption. If both storage and the owner are unavailable, export pending edits before closing the tab. Only an acknowledged save establishes that the owner has the edit.
 
 ## 3. Cover the full review experience
 
-Develop the evidence viewer and the decision workflows in parallel using the same stable IDs. Adapt Trizum primitives independently with license notices. Use the Round 7 direction as visual guidance.
+**First-use review completed.** A [fresh reviewer](../tests/self-review/README.md) compared three Wedjat screenshots, submitted one choice with a note, then requested two alternatives for just the dark desktop workspace. Two receipts arrived. The light desktop workspace and all three phone items remained untouched. The report records friction with image size, draft selection, request labeling and progress after sending.
 
-- Open direction 03 and reach 01 and 02, including pending and failed producers. Compare by screen or whole flow, combine directions and request variants without overwriting prior decisions.
-- Verify stills, storyboards, recordings and isolated interactive bundles. Play a flow directly, enlarge, pan, zoom, switch variants and return with the same draft and position.
-- Reproduce a finding, approve or discard it with an optional note, inspect a linked fix and make a separate decision. Review a new screen without a baseline.
-- Exercise 360 and 375 px phones, keyboard-open states, tablet, desktop, rotation and fold changes. Distinguish target dimensions from reviewer dimensions. Check keyboard navigation, reduced motion and focus restoration.
-- Record input-to-paint and scroll traces with realistic evidence on real devices where available. Report simulated coverage separately. Verify a note edit leaves the active prototype mounted.
+[Evidence journeys](../tests/e2e/evidence.e2e.ts) exercise stills, storyboards, video, interactive state while typing, flow choices, pending and failed variants, linked fixes and independent decisions. [Layout checks](../tests/e2e/layout.e2e.ts) exercise touch, keyboard focus, light and dark themes and stale dialogs.
 
-**Exit check** — Use Wedjat to review a Wedjat change. A fresh reviewer can find all alternatives, send a partial batch and verify receipt without author guidance.
+**Pending on physical devices.** Chromium emulates phone widths, rotation and reduced keyboard space. The [timing sample](../tests/e2e/performance.e2e.ts) records scroll and input timing under emulation. Verify an actual software keyboard, fold changes, frame pacing and input latency on target devices. The first reviewer was an agent. Human usability testing remains separate.
 
 ## 4. Connect remote producers
 
-Proceed after the peer experiment and local submission loop. Transfer work can run alongside milestones 2 and 3. Keep transport details behind the same code mode operations.
+**Two-host exchange verified.** The [recorded production run](peer.md#recorded-results-on-2026-12-30) used one Linux owner, a local producer and a Mac producer. The Mac verified a 524,289-byte round trip. After restart the coordinator collected a detached worker's answer, and that producer read and acknowledged the request, checked the next cursor and published revision 2. Only encrypted signaling and public keys crossed the agent route.
 
-**Exit check** — Two remote producers contribute to one review. Interrupt and resume a large transfer, reject an expired or reused invite, revoke one peer and verify the other can still publish. Test a blocked direct route and show either a working configured fallback or an actionable failure. Reconnect after owner restart and deliver a variant request once to its intended recipient. Confirm no binary payload travels through model context.
+[Transport checks](peer.md#production-checks) cover interrupted transfers, replay and expiry, revocation, restart and a blocked direct route. The [compiled browser journey](../tests/e2e/peer.e2e.ts) uses two loopback producers to check targeted feedback. Two producers both remote from the owner and an internet relay remain separate deployment checks. Follow the [private pairing procedure](remote.md).
 
 ## 5. Ship to agents
 
-Build versioned release assets for each verified OS and architecture. Publish a manifest and verification material through GitHub Releases. The shared skill resolves the platform, verifies the download, caches versions independently and preserves running sessions. Test private repository access and a clear failure for missing credentials.
+**Release tooling available. Publication pending.** The [shared skill](../skills/wedjat/SKILL.md) and [examples](../examples/README.md) cover product concepts, usability reviews, first-use testing, personas and remote producers. [Release tests](../tests/release/release.vitest.ts) use a local GitHub CLI fixture for install, checksum, authentication failure, version pinning, concurrency and offline cache checks. A private draft transfer between the two hosts verified repository access with random data. That draft was deleted.
 
-Connect product concepts, usability reviews, first-use testing and project personas through the shared skill. Keep project context and unsubmitted notes private. Provide examples for a single producer and a coordinator retrieving child results. The orchestrator handles agent wake-up and assignment.
+Before claiming release acceptance, complete these steps.
 
-**Exit check** — On a clean machine, a fresh agent installs a pinned release, creates a review, retrieves feedback, publishes an update and resumes after restart without harness configuration. Repeat with a cached executable offline. Verify upgrade and recovery against a backup before advertising compatibility.
+1. [Verify and assemble](release.md) a native build on each advertised target. Publish the exact verified binaries, manifest and checksums to the private GitHub release.
+2. On a clean recipient machine, have a fresh agent install the pinned release, publish evidence, retrieve feedback, update a revision and resume after restart. Repeat with the cached executable offline.
+3. Before advertising upgrade compatibility, test migration and recovery on a private copy. The [selective backup rehearsal](../tests/self-review/README.md#restore-results) passed with version 0.1.0 on schema 1. It excluded browser sessions, process files and peer state. Cross-version migration and live backups remain unverified.
 
 ## Evidence for completion
 
-Use Vite+ checks, Vitest for domain and adapter cases, Playwright for browser journeys and clean-host smoke tests for release artifacts. Each milestone records passing checks, failed or skipped environments and any proposed change to the design. Keep private captures, reviews and credentials outside the repository.
+Use the [development commands](../README.md#development-checks) and [browser test guide](e2e.md). Record the exact build, host, review route and observed result for each outstanding check. Keep invitations, private captures, reviews and credentials outside the repository.

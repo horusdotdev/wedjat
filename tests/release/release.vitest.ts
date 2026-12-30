@@ -170,6 +170,8 @@ test.each(["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"])(
     writeFileSync(f.installed, "corrupt");
     expect(f.run().stderr).toContain("SHA-256 mismatch");
   },
+  // Each target runs six shell installations plus checksum verification.
+  20_000,
 );
 
 test("installs versions side by side and refuses to replace an existing pin", () => {
