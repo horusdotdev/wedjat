@@ -220,7 +220,9 @@ function useDialogDraft(session: Review, item: Item) {
     const current = session.reply(item);
     const conflict = session.pending.get(itemKey(item))?.conflict;
     return (
-      conflict !== undefined || (current.version !== base.version && !sameFeedback(current, base))
+      !session.canEdit(item) ||
+      conflict !== undefined ||
+      (current.version !== base.version && !sameFeedback(current, base))
     );
   };
   return {
@@ -252,16 +254,18 @@ export function Request({
   const [text, setText] = useState(draft.request?.text ?? "");
   const [count, setCount] = useState(draft.request?.count ?? 2);
   const available = item.variants.filter((v) => ready(item, v.id));
-  const [target, setTarget] = useState(
-    () =>
+  const [target, setTarget] = useState(() => {
+    // An existing request without a variant explicitly targets the whole screen.
+    if (draft.request) return draft.request.variantId ?? "";
+    return (
       [
-        draft.request?.variantId,
         active,
         item.variants.find((v) => v.role === "after")?.id,
         draft.choices?.[0],
         available[0]?.id,
-      ].find((id) => id && ready(item, id)) ?? "",
-  );
+      ].find((id) => id && ready(item, id)) ?? ""
+    );
+  });
   return (
     <Sheet title="Request variants" close={close}>
       <div className="stack">
@@ -435,6 +439,7 @@ export function Bulk({
 }) {
   const eligible = items.filter(
     (i) =>
+      session.canEdit(i) &&
       isOpen(session, i) &&
       planned(i, action, choice) &&
       session.snapshot.items.some((current) => itemKey(current) === itemKey(i)),
@@ -465,6 +470,7 @@ export function Bulk({
             let count = 0;
             for (const i of eligible) {
               if (
+                session.canEdit(i) &&
                 isOpen(session, i) &&
                 session.snapshot.items.some((current) => itemKey(current) === itemKey(i))
               ) {

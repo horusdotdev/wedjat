@@ -20,7 +20,12 @@ export type Execute = <
 ) => Promise<Result<C>>;
 export type Reply = DraftRef & Feedback;
 type Batch = { retryKey: string; entries: Reply[] };
-export type Pending = { draft: Reply; error?: string; conflict?: Draft | null };
+export type Pending = {
+  draft: Reply;
+  error?: string;
+  conflict?: Draft | null;
+  manualRetry?: boolean;
+};
 type SavedState = { edits: [string, Pending][]; batch?: Batch };
 type Status = "Saving…" | "Save failed" | "Conflict" | "Saved" | "Sent" | "";
 export const targetKey = (target: Target) =>
@@ -89,7 +94,7 @@ export const humanError = (reason: unknown) =>
   reason && typeof reason === "object" && "message" in reason
     ? String(reason.message)
     : "Connection interrupted.";
-const revoked = (reason: unknown) => [401, 403].includes((reason as Failure)?.status);
+const revoked = (reason: unknown) => (reason as Failure)?.status === 401;
 function uuid() {
   if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
@@ -97,26 +102,44 @@ function uuid() {
   ).join("");
 }
 
-function canWrite({ principal, items }: Snapshot, draft: Reply) {
-  return (
-    principal.roles.includes("feedback") &&
-    (!draft.decision || draft.decision === "defer" || principal.roles.includes("decide")) &&
-    (!principal.itemIds || principal.itemIds.includes(draft.itemId)) &&
-    items.some((item) => item.id === draft.itemId)
-  );
+const finalDecision = (draft: Feedback) => !!draft.decision && draft.decision !== "defer";
+
+// Match the owner's decision checks. Clearing or deferring can withdraw a final
+// decision, even when the current draft no longer contains that decision.
+function writeAccess({ principal, items, drafts, submissions }: Snapshot) {
+  if (!principal.roles.includes("feedback")) return () => false;
+  const allowed = principal.itemIds && new Set(principal.itemIds);
+  const visible = new Set(items.map((item) => item.id).filter((id) => !allowed || allowed.has(id)));
+  if (principal.roles.includes("decide")) return (draft: Reply) => visible.has(draft.itemId);
+
+  const latest = new Map<string, Draft>();
+  for (const submission of submissions) {
+    if (submission.author !== principal.author) continue;
+    for (const entry of submission.entries) {
+      const key = targetKey(entry);
+      if (entry.version > (latest.get(key)?.version ?? 0)) latest.set(key, entry);
+    }
+  }
+  const locked = new Set<string>();
+  for (const draft of drafts) {
+    if (draft.author === principal.author && finalDecision(draft)) locked.add(targetKey(draft));
+  }
+  for (const [key, entry] of latest) if (finalDecision(entry)) locked.add(key);
+  return (draft: Reply) =>
+    visible.has(draft.itemId) && !finalDecision(draft) && !locked.has(targetKey(draft));
 }
 
 function canRecover(snapshot: Snapshot, { edits, batch }: SavedState) {
+  const canWrite = writeAccess(snapshot);
   return (
     Array.isArray(edits) &&
     edits.every(
       ([key, p]) =>
         key === targetKey(p.draft) &&
-        canWrite(snapshot, p.draft) &&
+        canWrite(p.draft) &&
         (!p.conflict || targetKey(p.conflict) === key),
     ) &&
-    (!batch ||
-      (batch.entries.length > 0 && batch.entries.every((entry) => canWrite(snapshot, entry))))
+    (!batch || (batch.entries.length > 0 && batch.entries.every(canWrite)))
   );
 }
 
@@ -190,6 +213,7 @@ export class Journal {
 // writer per target. Awaiting a slow acknowledgement never locks another item.
 export class Review {
   snapshot: Snapshot;
+  private canWrite: (draft: Reply) => boolean;
   readonly drafts = new Map<string, Draft>();
   readonly pending = new Map<string, Pending>();
   private readonly writing = new Set<string>();
@@ -213,6 +237,7 @@ export class Review {
     journal?: Journal,
   ) {
     this.snapshot = snapshot;
+    this.canWrite = writeAccess(snapshot);
     this.journal = journal?.matches(snapshot) ? journal : new Journal(snapshot);
     const saved = this.journal.load();
     this.batch = saved.batch;
@@ -245,6 +270,7 @@ export class Review {
   }
   private accept(snapshot: Snapshot) {
     if (snapshot.cursor < this.snapshot.cursor) return;
+    if (snapshot !== this.snapshot) this.canWrite = writeAccess(snapshot);
     this.snapshot = snapshot;
     for (const draft of snapshot.drafts) this.record(draft);
     for (const submission of snapshot.submissions) {
@@ -297,7 +323,7 @@ export class Review {
       this.accept(snapshot);
       this.retry();
     } catch (reason) {
-      this.revoked = revoked(reason);
+      if (revoked(reason) || (reason as Failure)?.status === 403) this.revoked = true;
       this.offline = true;
       this.emit();
     } finally {
@@ -310,7 +336,12 @@ export class Review {
   };
   retry() {
     for (const [key, p] of this.pending) {
-      if (p.conflict === undefined && !this.writing.has(key) && !this.timers.has(key))
+      if (
+        !p.manualRetry &&
+        p.conflict === undefined &&
+        !this.writing.has(key) &&
+        !this.timers.has(key)
+      )
         void this.flush(key);
     }
   }
@@ -320,6 +351,9 @@ export class Review {
       this.pending.get(key)?.draft ??
       this.drafts.get(key) ?? { itemId: item.id, revision: item.revision, version: 0 }
     );
+  }
+  canEdit(item: Item): boolean {
+    return this.canWrite(this.reply(item));
   }
   requested(item: Item) {
     return this.requests.has(itemKey(item));
@@ -335,14 +369,14 @@ export class Review {
   }
   get sendable() {
     return [...this.drafts.values()].filter(
-      (d) => this.unsent(d) && !this.pending.has(targetKey(d)),
+      (d) => this.unsent(d) && this.canWrite(d) && !this.pending.has(targetKey(d)),
     );
   }
   edit(item: Item, fields: Feedback) {
     const key = itemKey(item),
       prior = this.reply(item);
     const draft = { ...reference(prior), ...clean({ ...prior, ...fields }) };
-    if (!canWrite(this.snapshot, draft) || sameFeedback(prior, draft)) return;
+    if (!this.canWrite(draft) || sameFeedback(prior, draft)) return;
     const pending = this.pending.get(key);
     this.pending.set(key, { draft, conflict: pending?.conflict });
     this.persist();
@@ -366,7 +400,7 @@ export class Review {
       pending.conflict !== undefined ||
       this.writing.has(key) ||
       this.revoked ||
-      !canWrite(this.snapshot, pending.draft)
+      !this.canWrite(pending.draft)
     )
       return;
     this.writing.add(key);
@@ -394,7 +428,12 @@ export class Review {
         else if (remote && sameFeedback(remote, pending.draft) && current !== pending)
           current.draft = { ...current.draft, version: remote.version };
         else current.conflict = remote;
-      } else current.error = humanError(reason);
+      } else {
+        current.error = humanError(reason);
+        // A forbidden write does not invalidate the session. Keep the edit for
+        // export or explicit retry without replaying it on every refresh.
+        if (error.status === 403) current.manualRetry = true;
+      }
     } finally {
       this.writing.delete(key);
       this.persist();
@@ -430,7 +469,7 @@ export class Review {
     const selected = this.batch?.entries ?? entries;
     if (
       !selected.length ||
-      !selected.every((d) => canWrite(this.snapshot, d)) ||
+      !selected.every(this.canWrite) ||
       (!this.batch && entries.some((d) => this.stale(d)))
     ) {
       this.submitError = "Your selection changed. Close this sheet and review the latest drafts.";

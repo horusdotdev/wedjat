@@ -145,3 +145,69 @@ test("live edits block stale requests and mixed choices without overwriting the 
   await second.keyboard.press("Escape");
   await expect(note(second)).toHaveValue("Second update");
 });
+
+test("editing a whole-screen request after reload preserves its scope through delivery", async ({
+  review,
+  visit,
+}) => {
+  await review.publish(cart);
+  const page = await visit(review);
+  const dialog = page.getByRole("dialog", { name: "Request variants" });
+  const target = dialog.getByRole("combobox", { name: "Based on" });
+  await page.getByRole("button", { name: "Request variants" }).click();
+  await expect(target).toHaveValue("new");
+  await target.selectOption("");
+  await dialog.getByRole("button", { name: "Add request" }).click();
+  await saved(page);
+  await page.reload();
+  await page.getByRole("button", { name: "Request added" }).click();
+  await expect(target).toHaveValue("");
+  await dialog.getByPlaceholder("Optional instructions").fill("Revisit the entire checkout");
+  await dialog.getByRole("button", { name: "Update request" }).click();
+  await saved(page);
+  await page.getByRole("button", { name: "Send feedback · 1" }).click();
+  await page.getByRole("button", { name: "Send 1 change" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const [receipt] = (await review.read()).submissions;
+  expect(receipt.entries[0].request).toEqual({ count: 2, text: "Revisit the entire checkout" });
+});
+
+test("feedback-only links keep protected decisions readable while other drafts remain editable", async ({
+  review,
+  visit,
+}) => {
+  await review.publish([cart, payment]);
+  const author = "Dana";
+  const deciding = await visit(review, await review.invite({ author, access: "decide" }));
+  await note(deciding).fill("Keep this total");
+  await deciding.getByRole("button", { name: "Approve", exact: true }).click();
+  await saved(deciding);
+  const scoped = await visit(
+    review,
+    await review.invite({ author: "Kira", access: "feedback", itemIds: [cart.id] }),
+  );
+  await expect(note(scoped)).toHaveValue("");
+  await expect(scoped.getByRole("navigation")).not.toContainText(payment.title);
+  await note(scoped).fill("Private copy review");
+  await saved(scoped);
+  const page = await visit(review, await review.invite({ author, access: "feedback" }));
+  await expect(note(page)).toHaveValue("Keep this total");
+  await expect(note(page)).not.toBeEditable();
+  await expect(page.getByRole("button", { name: "Request variants" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Send feedback/ })).toBeDisabled();
+  await page.getByRole("button", { name: "Review options" }).click();
+  await expect(page.getByRole("button", { name: "Defer item" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const queue = page.getByRole("navigation");
+  await queue.getByRole("button", { name: payment.title }).click();
+  await note(page).fill("Payment note");
+  await saved(page);
+  await queue.getByRole("button", { name: new RegExp(cart.title) }).click();
+  await page.getByRole("button", { name: "Send feedback · 1" }).click();
+  await page.getByRole("button", { name: "Send 1 change" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const receipts = (await review.read()).submissions;
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0].author).toBe(author);
+  expect(receipts[0].entries.map((e) => e.itemId)).toEqual([payment.id]);
+});

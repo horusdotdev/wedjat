@@ -98,7 +98,7 @@ export function FilterForm({
 }) {
   const all = session.snapshot.items,
     items = filtered(session, filters);
-  const open = items.filter((i) => isOpen(session, i));
+  const open = items.filter((i) => isOpen(session, i) && session.canEdit(i));
   const suggested = open.filter((i) => i.kind === "concept" && i.suggestion?.choices.length).length;
   return (
     <>

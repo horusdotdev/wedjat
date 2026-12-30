@@ -93,7 +93,8 @@ function ReviewPage({ session }: { session: Review }) {
   const remembered = useRef(new Map<string, string>());
   const item = pinned ?? items[0];
   const rows = filtered(session, filters);
-  const canEdit = principal.roles.includes("feedback");
+  const canGiveFeedback = principal.roles.includes("feedback");
+  const canEdit = !!item && session.canEdit(item);
   const canDecide = canEdit && principal.roles.includes("decide");
   const close = () => setPanel(undefined);
   function announce(message: string) {
@@ -401,7 +402,7 @@ function ReviewPage({ session }: { session: Review }) {
             No local backup · Export before leaving
           </button>
         )}
-        {canEdit ? (
+        {canGiveFeedback ? (
           <footer className="composer">
             <div className="note">
               <MessageSquare />
@@ -410,7 +411,8 @@ function ReviewPage({ session }: { session: Review }) {
                 key={key}
                 ref={note}
                 rows={1}
-                placeholder="Add a note…"
+                placeholder={canEdit ? "Add a note…" : "Decision access required"}
+                readOnly={!canEdit}
                 value={reply.note ?? ""}
                 maxLength={65536}
                 onChange={(e) => session.edit(item, { note: e.target.value })}
@@ -418,7 +420,7 @@ function ReviewPage({ session }: { session: Review }) {
                   if (!session.pending.get(key)?.error) void session.flush(key);
                 }}
               />
-              {status && <span role="status">{status}</span>}
+              {!canEdit ? <span>Read only</span> : status && <span role="status">{status}</span>}
             </div>
             <Press
               className="primary submit"
@@ -453,7 +455,7 @@ function ReviewPage({ session }: { session: Review }) {
             filters={editing}
             set={setEditing}
             apply={apply}
-            canEdit={canEdit}
+            canEdit={canGiveFeedback}
             canDecide={canDecide}
           />
         </Sheet>
