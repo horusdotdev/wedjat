@@ -123,3 +123,26 @@ programmatically and avoid shell history. Keep plaintext signaling in private pi
    and answer as above, and check generation 2 on both hosts. The worker must read
    and acknowledge the request, verify the next cursor and publish a new revision.
 4. Run `bun cli.ts stop` on both hosts and remove the test directories.
+
+### Recorded results on 2026-12-30
+
+- Built commit `94b45e1` with Vite+ and Bun 1.5.0 on Linux x86_64 and macOS 26.2
+  arm64. Two distinct scoped daemon processes published to one Linux review,
+  one local and one on the Mac. The Mac verified a 524,289-byte round trip and
+  saw only its own item. The owner confirmed both items.
+- Stopped the owner, submitted a request through the persisted review authority
+  and restarted. The answering agent finished its turn before the coordinator
+  retrieved the encrypted answer from T3 activity. A detached worker opened the
+  peer handle from independent CLI invocations, read the request, acknowledged
+  it, checked that the next page was empty and published revision 2. The owner
+  confirmed revision 2 and the intended producer's acknowledgement. Only encrypted
+  signaling and public keys crossed the agent route.
+- The standalone CLI test at `94b45e1` initially used a stale draft version after
+  submitting a one-shot request. Reading the current version fixed that test
+  upstream. On `work/peer` with `d856941` integrated, the production build,
+  typecheck and all eight tests in `tests/peer` and `tests/link` passed on Linux
+  (90 assertions).
+- Separately, both hosts verified SHA-256 for an independent 65,536-byte random
+  fixture uploaded by the other host to a temporary draft release in the private
+  repository. The draft was removed unpublished. This checks access for the
+  two authenticated hosts. It does not test distribution of a release binary.
