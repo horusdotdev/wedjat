@@ -37,7 +37,7 @@ const id = z
   .trim()
   .min(1)
   .max(256)
-  .refine((s) => !/[\u0000-\u001f]/.test(s));
+  .refine((s) => [...s].every((c) => c.charCodeAt(0) >= 32));
 const title = z.string().trim().min(1).max(1024);
 const text = z.string().max(65536);
 const natural = z.int().nonnegative();

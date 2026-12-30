@@ -2,7 +2,6 @@ import type { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
-  existsSync,
   fstatSync,
   fsyncSync,
   mkdirSync,
@@ -77,7 +76,16 @@ export class Evidence {
       const existing = this.lookup(id);
       if (existing && existing.mime !== mime)
         conflict("These bytes already have a different media type.");
-      if (!existsSync(dest)) renameSync(tmp, dest);
+      if (!existing || statSync(dest, { throwIfNoEntry: false })?.size !== size) {
+        renameSync(tmp, dest);
+        // Persist the directory entry before any publication can reference the file.
+        const folder = openSync(this.folder, "r");
+        try {
+          fsyncSync(folder);
+        } finally {
+          closeSync(folder);
+        }
+      }
       this.sql
         .transaction(() => {
           this.sql.run("INSERT OR IGNORE INTO assets VALUES(?,?,?)", [id, mime, size]);
@@ -99,10 +107,12 @@ export class Evidence {
     const asset = this.lookup(id);
     const canReadPublished =
       actor.roles.includes("view") &&
-      this.sql
-        .query<{ item: string }, [string]>("SELECT item FROM evidence WHERE asset=?")
-        .all(id)
-        .some((row) => allowed(actor, row.item));
+      (!actor.itemIds
+        ? this.sql.query("SELECT 1 FROM evidence WHERE asset=? LIMIT 1").get(id)
+        : this.sql
+            .query<{ item: string }, [string]>("SELECT item FROM evidence WHERE asset=?")
+            .all(id)
+            .some((row) => allowed(actor, row.item)));
     const owns =
       actor.roles.includes("publish") &&
       this.sql.query("SELECT 1 FROM asset_owners WHERE asset=? AND author=?").get(id, actor.author);
