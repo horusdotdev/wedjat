@@ -2,8 +2,16 @@
 const { strict: assert } = await import("node:assert");
 const { Database } = await import("bun:sqlite");
 const { createHash } = await import("node:crypto");
-const { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync } =
-  await import("node:fs");
+const {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+} = await import("node:fs");
 const { tmpdir } = await import("node:os");
 const { join } = await import("node:path");
 const { WEDJAT_HOME: home, REVIEW_ID: id } = process.env;
@@ -45,19 +53,39 @@ function checkDatabase(directory, expectedAcks) {
   }
 }
 
+async function exchange(origin, link, cookie) {
+  const invite = link && new URLSearchParams(new URL(link).hash.slice(1)).get("invite");
+  return fetch(origin + "/api/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Wedjat": "1", ...(cookie && { cookie }) },
+    body: JSON.stringify({ invite }),
+  });
+}
+
+// Keep a valid grant active to prove its browser session stays on the source host.
+const prior = await exchange(original.origin, original.url);
+assert.equal(prior.status, 200);
+const priorCookie = prior.headers.get("set-cookie").split(";")[0];
 await original.revoke(url);
 await original.stop();
 assert(!existsSync(join(root, "owner.json")));
+assert(readdirSync(join(root, "browser-sessions")).length > 0);
 const drafts = checkDatabase(root, 0);
 const work = mkdtempSync(join(tmpdir(), "wedjat-restore-"));
 try {
   const backup = join(work, "backup");
   const restoredHome = join(work, "restored");
   const copy = join(restoredHome, "reviews", id);
-  cpSync(root, backup, { recursive: true });
+  mkdirSync(backup, { mode: 0o700 });
+  for (const name of ["review.json", "review.sqlite", "assets"]) {
+    cpSync(join(root, name), join(backup, name), { recursive: true });
+  }
+  for (const name of ["review.sqlite-wal", "review.sqlite-shm", "review.sqlite-journal"]) {
+    if (existsSync(join(root, name))) cpSync(join(root, name), join(backup, name));
+  }
   cpSync(backup, copy, { recursive: true });
   process.env.WEDJAT_HOME = restoredHome;
-  const restored = await wedjat.open(id);
+  const restored = await wedjat.resume(id);
   try {
     assert(
       JSON.stringify(await restored.inspect()) === JSON.stringify(snapshot),
@@ -67,16 +95,13 @@ try {
       JSON.stringify(await restored.feedback.read()) === JSON.stringify(page),
       "Changed receipts",
     );
-    async function exchange(link) {
-      const invite = new URLSearchParams(new URL(link).hash.slice(1)).get("invite");
-      return fetch(restored.origin + "/api/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Wedjat": "1" },
-        body: JSON.stringify({ invite }),
-      });
-    }
-    assert.equal((await exchange(url)).status, 401);
-    const session = await exchange(original.url);
+    assert.equal((await exchange(restored.origin, undefined, priorCookie)).status, 401);
+    assert.equal((await exchange(restored.origin, url)).status, 401);
+    assert.equal((await exchange(restored.origin, original.url)).status, 200);
+    const session = await exchange(
+      restored.origin,
+      await restored.invite({ author: "Restore reviewer", access: "view" }),
+    );
     assert.equal(session.status, 200);
     const cookie = session.headers.get("set-cookie").split(";")[0];
     const assets = new Set(

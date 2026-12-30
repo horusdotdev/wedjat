@@ -32,22 +32,28 @@ async function run<T = unknown>(input: string, file = false): Promise<T> {
   if (code) throw new Error(err);
   return JSON.parse(out || "null");
 }
-async function authenticate(url: string) {
+async function exchange(url: string, cookie?: string) {
   const u = new URL(url);
   const invite = new URLSearchParams(u.hash.slice(1)).get("invite");
   const response = await fetch(u.origin + "/api/session", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Wedjat": "1" },
-    body: JSON.stringify({ invite }),
+    headers: { "Content-Type": "application/json", "X-Wedjat": "1", ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(cookie ? {} : { invite }),
   });
-  return response.status;
+  return response;
+}
+async function authenticate(url: string, cookie?: string) {
+  return (await exchange(url, cookie)).status;
 }
 
 test("standalone scripts share one owner per ID and preserve grants and evidence on restart", async () => {
   try {
     const [a, b] = await Promise.all([run<Details>(create("one")), run<Details>(create("two"))]);
     expect(a.origin).not.toBe(b.origin);
-    expect(await authenticate(a.url)).toBe(200);
+    const first = await exchange(a.url);
+    expect(first.status).toBe(200);
+    const cookie = first.headers.get("set-cookie")!.split(";")[0];
+    expect(Boolean(cookie)).toBe(true);
     expect(await authenticate(b.origin + new URL(a.url).hash)).toBe(401);
     const page = await fetch(a.origin);
     expect(page.status).toBe(200);
@@ -115,10 +121,12 @@ test("standalone scripts share one owner per ID and preserve grants and evidence
     expect(new Set(results).size).toBe(1);
     expect(await authenticate(results[0] + new URL(url).hash)).toBe(401);
     expect(await authenticate(results[0] + new URL(a.url).hash)).toBe(200);
+    expect(await authenticate(results[0], cookie)).toBe(200);
     const rotated = await run<string>(
       open("one") + 'await r.revoke(r.url); return (await wedjat.open("one")).url',
     );
     expect(await authenticate(rotated)).toBe(200);
+    expect(await authenticate(results[0], cookie)).toBe(401);
     expect(await authenticate(new URL(rotated).origin + new URL(a.url).hash)).toBe(401);
     expect(await run(open("one") + 'return (await r.history("hero")).length')).toBe(1);
     expect(

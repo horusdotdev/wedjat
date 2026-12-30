@@ -14,7 +14,11 @@
     "test:core": "bun test tests/core",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
     "test:fate": "bun run tests/fate/compiled.ts",
-    "test:forward": "bun run tests/forward/run.ts --local"
+    "test:forward": "bun run tests/forward/run.ts --local",
+    "test:media": "playwright test --config tests/media --workers=1",
+    "test:peer": "bun test tests/peer tests/link",
+    "test:release": "WEDJAT_TEST_BINARY=dist/wedjat vp test run tests/release",
+    "test:isolation": "playwright test --config tests/isolation/playwright.config.ts && WEDJAT_COMPILED=1 playwright test --config tests/isolation/playwright.config.ts"
   },
   "dependencies": {
     "@nkzw/fate": "3.10.0",

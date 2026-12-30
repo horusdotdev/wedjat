@@ -28,29 +28,29 @@ Store each review under a user-owned data directory separate from source and ver
 
 Use Vite+ for a TypeScript workspace. These are responsibilities, with package boundaries to follow demonstrated reuse.
 
-| Module | Interface and responsibility |
-| --- | --- |
-| Review authority | Create, publish, save draft, submit, read since cursor, acknowledge and resume. Own authorization, revision identity and transactional changes. |
-| Evidence store | Stage, verify, commit and read artifacts by identity. Own file layout, upload limits, deduplication and interrupted transfers. |
-| Review UI | React, React Aria, Tailwind and an independent copy of selected Trizum primitives with applicable notices. Own navigation, gestures, accessible controls and local pending edits. |
-| Browser adapter | Serve embedded assets with Hono. Translate Fate views and actions into authorized review operations. |
-| Code mode | Run local JavaScript, expose typed helpers, read local files and stream assets. Keep paths and script source local. |
-| Peer link | Pair, reconnect and move structured requests and binary chunks. Use the same authorization rules as local operations. |
-| Session host | Start, discover, lock, resume and stop review or peer processes. Own compatibility checks and local process credentials. |
+| Module           | Interface and responsibility                                                                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Review authority | Create, publish, save draft, submit, read since cursor, acknowledge and resume. Own authorization, revision identity and transactional changes.                                   |
+| Evidence store   | Stage, verify, commit and read artifacts by identity. Own file layout, upload limits, deduplication and interrupted transfers.                                                    |
+| Review UI        | React, React Aria, Tailwind and an independent copy of selected Trizum primitives with applicable notices. Own navigation, gestures, accessible controls and local pending edits. |
+| Browser adapter  | Serve embedded assets with Hono. Translate Fate views and actions into authorized review operations.                                                                              |
+| Code mode        | Run local JavaScript, expose typed helpers, read local files and stream assets. Keep paths and script source local.                                                               |
+| Peer link        | Pair, reconnect and move structured requests and binary chunks. Use the same authorization rules as local operations.                                                             |
+| Session host     | Start, discover, lock, resume and stop review or peer processes. Own compatibility checks and local process credentials.                                                          |
 
 ### Data and publishing
 
 Use SQLite through Drizzle for metadata. Propose the following keys and constraints.
 
-| Record | Identity and rule |
-| --- | --- |
-| Review, section, item | Stable IDs independent of display order, names and producer. Registry lists expected alternatives including pending and failed entries. |
-| Revision | Item + scope + immutable revision ID. Compare expected parent on publish. A review update can reference unchanged revisions. |
-| Variant and evidence | Stable variant ID within the item. Revision manifest binds variant, producer, artifact digest and role such as baseline or proposal. Match comparisons by scenario and data. |
-| Draft | Author + item + scope + revision + optional variant target. Compare draft version on save. |
-| Submission | Unique author + review + retry key. Immutable entries reference exact draft versions, targets, changed fields and previous submission. |
-| Delivery | Ordered review events with recipient access checks, stable cursors and per-recipient acknowledgements. |
-| Variant request | Unique request ID linked to a submitted target, optional instructions and any resulting variants. |
+| Record                | Identity and rule                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Review, section, item | Stable IDs independent of display order, names and producer. Registry lists expected alternatives including pending and failed entries.                                      |
+| Revision              | Item + scope + immutable revision ID. Compare expected parent on publish. A review update can reference unchanged revisions.                                                 |
+| Variant and evidence  | Stable variant ID within the item. Revision manifest binds variant, producer, artifact digest and role such as baseline or proposal. Match comparisons by scenario and data. |
+| Draft                 | Author + item + scope + revision + optional variant target. Compare draft version on save.                                                                                   |
+| Submission            | Unique author + review + retry key. Immutable entries reference exact draft versions, targets, changed fields and previous submission.                                       |
+| Delivery              | Ordered review events with recipient access checks, stable cursors and per-recipient acknowledgements.                                                                       |
+| Variant request       | Unique request ID linked to a submitted target, optional instructions and any resulting variants.                                                                            |
 
 Stage bytes before publishing. Verify expected size and digest, move complete files into place, then commit the manifest and event together. A crash may leave an unreferenced file, never a published partial upload. Protect staged files in active transfers during cleanup. Deduplicate inside each review. A producer can add its own variant without replacing siblings. A stale parent returns the current revision for reconciliation.
 
@@ -79,12 +79,12 @@ Isolate uploaded HTML from the trusted app. Start with a sandboxed opaque-origin
 
 Names below are proposals. The skill discovers the version-matched declarations and examples from the installed executable. One local runner is sufficient for operations. No MCP registration or command per domain operation.
 
-| Call family | Behavior |
-| --- | --- |
-| create, resume, open | Return stable review identity, local route and explicit session handle. Keep control credentials out of printed output. |
-| publish, inspect | Accept stable manifest IDs and local paths, upload only missing bytes and report revision or conflict. |
-| feedback.read, feedback.wait, feedback.ack | Filter by permitted work, return entries and continuation cursor, support timeout and cancellation. |
-| peers.invite, accept, connect, status, revoke | Exchange scoped handshake payloads through the orchestrator and report actual channel readiness. |
+| Call family                                   | Behavior                                                                                                                |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| create, resume, open                          | Return stable review identity, local route and explicit session handle. Keep control credentials out of printed output. |
+| publish, inspect                              | Accept stable manifest IDs and local paths, upload only missing bytes and report revision or conflict.                  |
+| feedback.read, feedback.wait, feedback.ack    | Filter by permitted work, return entries and continuation cursor, support timeout and cancellation.                     |
+| peers.invite, accept, connect, status, revoke | Exchange scoped handshake payloads through the orchestrator and report actual channel readiness.                        |
 
 A peer keeps its connection alive beyond script exit. Prefer local IPC on the same host. For remote collaborators try headless WebRTC with complete offer and answer payloads. The orchestrator conveys the offer and retrieves the answer through supported child results or notifications. A successful exchange does not guarantee connectivity. Bound retries, renew expired offers and support an explicitly authorized relay or separate forwarded transfer endpoint. No public signaling dependency. Resume interrupted artifacts from verified chunks and propagate revocation to open channels.
 

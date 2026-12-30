@@ -74,3 +74,10 @@ WEDJAT="$(WEDJAT_OFFLINE=1 sh "$SKILL_DIR/scripts/bootstrap.sh" 0.1.0)" || exit 
 - For denied access, check repository access, Contents read permission and organization SSO. GitHub may hide a private release when access is missing. Confirm the tag and both required assets with `gh release view v0.1.0 --repo github.com/horusdotdev/wedjat --json assets`.
 - For a checksum failure, stop and compare against a trusted digest. If the cache is damaged, use a fresh private cache root and reinstall the pinned version. Keep every executable used by a running owner.
 - Keep review data separate from the cache. Use the original executable for active sessions. Before upgrading a review, stop its owner and back up the review data. Test migration and restore on a copy before claiming compatibility. Side-by-side binaries alone do not prove data compatibility.
+
+## Back up and restore a review
+
+1. Stop the review owner with `await review.stop()` and leave it stopped until the copy completes. Use the same executable version that opened the review.
+2. In `$WEDJAT_HOME/reviews/<id>` (default `~/.wedjat/reviews/<id>`), copy only `review.json`, `review.sqlite`, any matching SQLite journal or WAL files, and `assets/` into a fresh private backup. Preserve permissions and filenames. Exclude active browser sessions, control sockets, discovery files, process locks, logs, local token files and peer connection state.
+3. Restore into an empty review directory under a separate, owner-only `WEDJAT_HOME`. Use the original ID. Open the copy with `wedjat.resume(id)`, inspect the expected revisions and feedback, and check a sample of the evidence before testing an upgrade. Never combine a snapshot with newer live session files.
+4. Use a fresh private invitation for the restored route. Re-pair producers if needed. The database can still recognize grants valid at backup time, including ones revoked after the snapshot. Keep the restored owner private until access has been reviewed.

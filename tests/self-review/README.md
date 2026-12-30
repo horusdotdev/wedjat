@@ -11,7 +11,9 @@ The reviewer reported four points of friction in this build.
 - The request dialog omitted the theme and showed an incorrect label. Both desktop items shared a title, so the intended target was hard to confirm.
 - After the request was sent, its progress indicator disappeared. The second receipt confirmed delivery.
 
-We stopped the original owner and restored a separate copy of the complete review directory. On schema 1, all six items, five image digests, two drafts and both receipts matched. The revoked invitation remained invalid and an existing valid invitation could still read the evidence. Acknowledging a submission on the restored copy left both the backup and the original unchanged. SQLite integrity checks passed on all three. We removed the test data after verification.
+## Restore results
+
+We repeated the two submissions through the Fate adapter to test the [selective backup procedure](../../docs/release.md#back-up-and-restore-a-review) after adding persistent browser sessions. On schema 1, all six items, five image digests, two drafts and both receipts matched. The restored owner rejected the old browser cookie and the revoked invitation. A grant valid at backup time still worked. We verified the images through a newly issued read-only invitation. Acknowledging a submission on the restored copy left both the backup and the original unchanged. SQLite integrity checks passed on all three. We removed the test data after verification.
 
 This exercise covers a stopped-owner backup and restore with version 0.1.0. There is no earlier schema migration to test. Cross-version upgrades and live backups remain unverified.
 
@@ -50,7 +52,9 @@ JS
 
 ## Rehearse a restore
 
-After both submissions, run this **before acknowledging either receipt**. The script verifies the two submissions, revokes the test invitation, stops the owner and copies the full directory into a private temporary backup. It opens a second copy, checks the restored data and acknowledges one receipt there. On success it removes the invitation and temporary copies, leaving the original stopped. Treat the whole review directory as private because it contains grants alongside the evidence.
+After both submissions, run this **before acknowledging either receipt**. The script verifies the two submissions, revokes the test invitation and stops the owner. It copies only `review.json`, `review.sqlite`, `assets/` and any `review.sqlite-wal`, `review.sqlite-shm` or `review.sqlite-journal` files to a private backup. This excludes browser sessions, local tokens, peer state, logs and process files. The database still contains grant records, drafts and decisions. Keep backups private.
+
+The script opens a second copy, verifies the restored data and acknowledges one receipt there. On success it removes the invitation and temporary copies, leaving the original stopped.
 
 ```sh
 WEDJAT_HOME="$home" REVIEW_ID="$id" dist/wedjat run tests/self-review/restore.js

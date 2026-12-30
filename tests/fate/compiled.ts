@@ -33,7 +33,7 @@ function publish(parent: number) {
   });
 }
 const app = new Hono();
-const notify = mountBrowser(app, authority);
+mountBrowser(app, authority, folder);
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -97,6 +97,12 @@ try {
   assert.equal(page.hash, "");
   const snapshot = await execute({ op: "snapshot" });
   assert.equal(snapshot.items[0].revision, 1);
+  // A fresh adapter must accept the open tab's first request without an
+  // invitation or a second call to initialize().
+  const resumed = new Hono();
+  const notify = mountBrowser(resumed, authority, folder);
+  server.reload({ fetch: resumed.fetch });
+  assert.equal((await execute({ op: "snapshot" })).principal.author, snapshot.principal.author);
   const media = await fetch(assetUrl(image.id));
   assert.equal(media.status, 200);
   assert.deepEqual(Buffer.from(await media.arrayBuffer()), pixels);
