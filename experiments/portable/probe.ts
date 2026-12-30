@@ -8,7 +8,7 @@ const result = await runScript(source, {
   db,
   assets: Object.fromEntries(
     await Promise.all(
-      Bun.embeddedFiles.map(async (file) => [file.name, (await file.text()).length]),
+      (Bun.embeddedFiles as File[]).map(async (file) => [file.name, (await file.text()).length]),
     ),
   ),
 });

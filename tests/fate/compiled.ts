@@ -49,6 +49,7 @@ let cookie = "";
 let connected = Promise.withResolvers<void>();
 let stream = new AbortController();
 let buffered = false;
+let loseReceipt = false;
 Object.assign(globalThis, {
   location: page,
   history: {
@@ -69,6 +70,11 @@ Object.assign(globalThis, {
       init = { ...init, signal };
     }
     const response = await originalFetch(input, { ...init, headers });
+    if (loseReceipt && typeof init.body === "string" && init.body.includes('"retryKey"')) {
+      loseReceipt = false;
+      await response.arrayBuffer();
+      throw new TypeError("Dropped receipt");
+    }
     const update = response.headers.get("set-cookie");
     if (update) cookie = update.split(";")[0];
     if (live && init.method === "POST" && response.ok) connected.resolve();
@@ -114,8 +120,12 @@ try {
     retryKey: "example",
     entries: [{ ...target, version: draft.version }],
   };
-  const receipt = await execute(submit);
-  assert.equal((await execute(submit)).id, receipt.id);
+  loseReceipt = true;
+  await assert.rejects(execute(submit), /Dropped receipt/);
+  const committed = authority.execute(publisher, { op: "feedback" }).submissions;
+  assert.equal(committed.length, 1);
+  assert.equal((await execute(submit)).id, committed[0].id);
+  assert.equal(authority.execute(publisher, { op: "feedback" }).submissions.length, 1);
   await execute({ op: "snapshot" });
   let changed = Promise.withResolvers<void>();
   stop = subscribe(() => changed.resolve());

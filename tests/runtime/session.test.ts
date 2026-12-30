@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Details } from "../../src/runtime/storage";
@@ -81,6 +81,27 @@ test("standalone scripts share one owner per ID and preserve grants and evidence
       true,
     );
     expect(published).toBe("text/html");
+    const dir = join(home, "demo");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "index.html"), '<button>Try</button><script src="run.js"></script>');
+    writeFileSync(join(dir, "run.js"), "document.body.title='DEMO_READY'");
+    const bundle = await run<{ id: string; mime: string }>(
+      open("one") +
+        `
+      const p=await r.publish({id:'demo',title:'Demo',kind:'concept',variants:[{id:'one',title:'One',artifacts:['demo']}]})
+      return p.items[0].variants[0].artifacts[0]`,
+    );
+    expect(bundle.mime).toBe("text/html");
+    const packaged = readFileSync(join(home, "reviews", "one", "assets", bundle.id), "utf8");
+    expect(packaged).toContain(readFileSync(join(dir, "run.js")).toString("base64"));
+    expect(packaged).not.toContain('src="run.js"');
+    writeFileSync(join(dir, "index.html"), '<script src="../publish.js"></script>');
+    await expect(
+      run(
+        open("one") +
+          `await r.publish({id:'bad',title:'Bad',kind:'concept',variants:[{id:'one',title:'One',artifacts:['demo']}]})`,
+      ),
+    ).rejects.toThrow(/outside prototype/);
     expect(await run(open("two") + "return (await r.inspect()).items.length")).toBe(0);
     const url = await run<string>(
       open("one") + "return r.invite({author:'friend', access:'view'})",

@@ -4,14 +4,14 @@ import { z } from "zod";
 import type { Authority } from "../core";
 import { fail, forbid, parse } from "../core/validation";
 import { networkOptions } from "./state";
-import { PeerOwner } from "../peer";
+import { PeerError, PeerOwner } from "../peer";
 import { load, store } from "../runtime/storage";
 
 const invite = z.strictObject({
   author: z.string().trim().min(1).max(200),
   itemIds: z.array(z.string()).min(1).max(20_000),
   expiresAt: z.int().positive().optional(),
-  ttlMs: z.int().positive().optional(),
+  ttlMs: z.int().positive().max(86_400_000).optional(),
 });
 
 type Grant = { token: string; expiresAt: number };
@@ -59,6 +59,7 @@ export function createLink(dir: string, authority: Authority, notify: () => void
     const grant = grants.get(id);
     if (!grant) forbid();
     authority.authenticate(grant.token);
+    return grant;
   }
 
   async function revoke(id: string) {
@@ -66,7 +67,13 @@ export function createLink(dir: string, authority: Authority, notify: () => void
     if (!grant) forbid();
     // Deny the next command immediately, even if closing the channel fails.
     authority.revoke(grant.token);
-    await transport.revoke(id);
+    try {
+      await transport.revoke(id);
+    } catch (error) {
+      // A crash between persisting the transport revocation and saving our
+      // index can leave a revoked peer in the index after a restart.
+      if (!(error instanceof PeerError && error.code === "PEER_REVOKED")) throw error;
+    }
     grants.delete(id);
     save();
   }
@@ -75,7 +82,7 @@ export function createLink(dir: string, authority: Authority, notify: () => void
   // transfer. Authority methods independently enforce expiry on every request.
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  function scheduleExpiry() {
+  function scheduleExpiry(retryDelay = 0) {
     clearTimeout(timer);
     if (closed || !grants.size) return;
     let next = Infinity;
@@ -84,11 +91,18 @@ export function createLink(dir: string, authority: Authority, notify: () => void
       async () => {
         for (const [id, grant] of grants) {
           if (closed) return;
-          if (grant.expiresAt <= Date.now()) await revoke(id).catch(() => {});
+          if (grant.expiresAt <= Date.now()) {
+            try {
+              await revoke(id);
+            } catch {
+              // Expiry still denies all requests if the store is unavailable.
+              return scheduleExpiry(5_000);
+            }
+          }
         }
         scheduleExpiry();
       },
-      Math.max(100, Math.min(next - Date.now(), 2_147_483_647)),
+      Math.max(retryDelay, Math.min(next - Date.now(), 2_147_483_647)),
     );
     timer.unref();
   }
@@ -126,12 +140,18 @@ export function createLink(dir: string, authority: Authority, notify: () => void
       }
       case "status":
         return transport.status();
-      case "renew":
-        authorize(body.peerId);
-        return transport.renew(body.peerId);
+      case "renew": {
+        const { expiresAt } = authorize(body.peerId);
+        return transport.renew(body.peerId, Math.min(120_000, expiresAt - Date.now()));
+      }
       case "connect":
         authorize(body.answer?.peerId);
-        await transport.connect(body.answer);
+        try {
+          await transport.connect(body.answer);
+        } catch (error) {
+          if (error instanceof PeerError) throw error;
+          fail("Connection failed. Renew the offer and check network reachability.");
+        }
         return null;
       case "revoke":
         await revoke(body.peerId);

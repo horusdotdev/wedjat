@@ -1,22 +1,25 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { version } from "../../package.json";
 import type { Asset, Command, PublishItem, Result } from "../contracts";
 import type { PeerAnswer, PeerOffer, PeerStatus } from "../peer/types";
-import type { FeedbackOptions, LocalAsset, Session } from "../runtime/api";
+import type { FeedbackOptions, LocalAsset, PeerSession, PeerTools } from "../runtime/api";
 import { withLocalAsset } from "../runtime/asset";
-import { rpc } from "../runtime/client";
 import { load, type Discovery } from "../runtime/storage";
 import { peerDirectory } from "./state";
 
-type Invite = { author: string; itemIds: string[]; expiresAt?: number; ttlMs?: number };
+// The runtime imports the public peer helpers during initialization.
+async function rpc<T>(daemon: Discovery, body: unknown, signal?: AbortSignal): Promise<T> {
+  const runtime = await import("../runtime/client");
+  return runtime.rpc<T>(daemon, body, signal);
+}
 
-export function createPeerTools(call: (body: unknown) => Promise<unknown>) {
+export function createPeerTools(call: (body: unknown) => Promise<unknown>): PeerTools {
   const request = <T>(action: string, input: object = {}) =>
     call({ op: "peers", action, ...input }) as Promise<T>;
   return {
-    invite: (options: Invite) => request<PeerOffer>("invite", { options }),
+    invite: (options) => request<PeerOffer>("invite", { options }),
     renew: (peerId: string) => request<PeerOffer>("renew", { peerId }),
     connect: async (answer: PeerAnswer) => {
       await request("connect", { answer });
@@ -82,14 +85,7 @@ async function ensureDaemon(id: string) {
   );
 }
 
-type Producer = Pick<Session, "publish" | "inspect" | "history" | "feedback" | "stop"> & {
-  ready(): Promise<void>;
-  status(): Promise<PeerStatus>;
-  upload(input: LocalAsset): Promise<Asset>;
-  download(id: string, destination: string): Promise<void>;
-};
-
-async function open(peerId: string): Promise<Producer> {
+async function open(peerId: string): Promise<PeerSession> {
   const dir = peerDirectory(peerId);
   const daemon = await running(dir, peerId);
   if (!daemon)
