@@ -94,3 +94,56 @@ test("host screen and theme changes preserve independent guest edits across comp
   await expect(screen).toHaveValue("home");
   await expect(note(page)).toHaveValue("Compare the profile screens");
 });
+
+test("the carousel offers only the current variant's states while side-by-side previews share them", async ({
+  home,
+  review,
+  visit,
+}) => {
+  const designs = [
+    { id: "parts", title: "Parts first", state: "Lock" },
+    { id: "looks", title: "Looks first", state: "Customize" },
+  ];
+  for (const { id, state } of designs)
+    await writeFile(
+      join(home, id + ".html"),
+      `<!doctype html>
+      <meta name="wedjat-screen" content="default" data-label="Default">
+      <meta name="wedjat-screen" content="${state.toLowerCase()}" data-label="${state}">
+      <output></output>
+      <script>
+        function render() { document.querySelector("output").textContent = window.wedjat.screen; }
+        render();
+        window.addEventListener("wedjatchange", render);
+      </script>`,
+    );
+  await review.publish({
+    ...cart,
+    kind: "concept",
+    variants: designs.map(({ id, title }) => ({ id, title, artifacts: [id + ".html"] })),
+  });
+  const page = await visit(review, undefined, {
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const screen = page.getByRole("combobox", { name: "Prototype screen" });
+  const states = screen.locator("option:enabled");
+  const parts = page.frameLocator('iframe[title="Parts first"]').locator("output");
+  const looks = page.frameLocator('iframe[title="Looks first"]').locator("output");
+  await expect(states).toHaveText(["Default", "Lock", "Customize"]);
+  await screen.selectOption("lock");
+  await expect(parts).toHaveText("lock");
+  await expect(looks).toHaveText("default");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(states).toHaveText(["Default", "Lock"]);
+  await expect(screen).toHaveValue("lock");
+  await page.getByRole("button", { name: "Show Looks first" }).click();
+  await expect(states).toHaveText(["Default", "Customize"]);
+  await expect(screen).toHaveValue("default");
+  await screen.selectOption("customize");
+  await expect(looks).toHaveText("customize");
+  await page.getByRole("button", { name: "Show Parts first" }).click();
+  await expect(states).toHaveText(["Default", "Lock"]);
+  await expect(screen).toHaveValue("lock");
+  await expect(parts).toHaveText("lock");
+});

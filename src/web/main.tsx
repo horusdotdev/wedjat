@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   AlertCircle,
+  ArrowRight,
   CalendarClock,
   Check,
   ChevronLeft,
@@ -50,6 +58,7 @@ type Panel =
   | "revisions"
   | "recover"
   | "details"
+  | "description"
   | "mix"
   | "flow"
   | "bulk";
@@ -66,6 +75,29 @@ function bookmark(session: Review) {
   return (
     "wedjat:position:" +
     JSON.stringify([session.snapshot.review.id, session.snapshot.principal.author])
+  );
+}
+
+function Description({ text, open }: { text: string; open: () => void }) {
+  const prompt = useRef<HTMLParagraphElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const node = prompt.current!;
+    const observer = new ResizeObserver(() =>
+      setClipped(node.scrollHeight > node.clientHeight + 1),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <div className="question">
+      <p ref={prompt}>{text}</p>
+      {clipped && (
+        <Press className="read-more" dialog onPress={open}>
+          Read more
+        </Press>
+      )}
+    </div>
   );
 }
 
@@ -298,25 +330,27 @@ function ReviewPage({ session }: { session: Review }) {
     else if (!subset.length) setPanel("queue");
   };
   const available = !!item.variants.length;
+  const overview = item.kind === "overview";
+  const firstScreen = rows[0];
   return (
     <div className="app">
       <aside className="sidebar">{sidebar}</aside>
       <main className="workspace">
-        <header className="review-head">
+        <header className="review-head" data-overview={overview}>
           <Press className="mobile icon" label="Review queue" onPress={() => setPanel("queue")}>
             <Menu />
           </Press>
           <div className="head-copy">
-            <h1 title={item.title}>{item.title}</h1>
-            <small>{context(item)}</small>
+            <h1 title={item.title + " · " + context(item)}>{item.title}</h1>
+            {!message && !overview && <small>{context(item)}</small>}
           </div>
-          {canEdit && (
+          {canEdit && !overview && (
             <Press className="desktop" onPress={() => setPanel("request")}>
               <GitFork />
               {reply.request ? "Request added" : "Request variants"}
             </Press>
           )}
-          {rows.length > 1 && (
+          {!overview && rows.length > 1 && (
             <Press label="Next item" className="icon mobile" onPress={() => step(1)}>
               <ChevronRight />
             </Press>
@@ -324,6 +358,7 @@ function ReviewPage({ session }: { session: Review }) {
           <Press className="icon" label="Review options" onPress={() => setPanel("options")}>
             <Ellipsis />
           </Press>
+          {message && <Description key={key} text={message} open={() => setPanel("description")} />}
         </header>
         {session.offline && (
           <button className="banner warning" onClick={() => void session.refresh()}>
@@ -335,14 +370,12 @@ function ReviewPage({ session }: { session: Review }) {
             Revision {latest.revision} available · Review changes <ChevronRight />
           </button>
         )}
-        {(message ||
-          item.finding ||
+        {(item.finding ||
           item.suggestion ||
           previous ||
           links.length > 0 ||
           session.requested(item)) && (
-          <div className="question">
-            {message && <div>{message}</div>}
+          <div className="context-actions">
             {session.requested(item) && (
               <button onClick={() => setPanel("history")}>
                 <Check /> Request sent
@@ -375,7 +408,7 @@ function ReviewPage({ session }: { session: Review }) {
             ))}
           </div>
         )}
-        <div className="stage">
+        <section className="stage" aria-label={overview ? "Overview" : undefined}>
           {available ? (
             <MediaStrip
               key={key}
@@ -389,8 +422,13 @@ function ReviewPage({ session }: { session: Review }) {
           ) : (
             <p className="muted">No preview attached</p>
           )}
-        </div>
-        {canDecide && item.kind !== "concept" && (
+        </section>
+        {overview && firstScreen && (
+          <Press className="review-screens" onPress={() => go(firstScreen)}>
+            Review screens <ArrowRight />
+          </Press>
+        )}
+        {canDecide && !overview && item.kind !== "concept" && (
           <div className="decisions" role="group" aria-label="Decision">
             <Press
               pressed={reply.decision === "approve"}
@@ -437,11 +475,17 @@ function ReviewPage({ session }: { session: Review }) {
             <div className="note">
               <MessageSquare />
               <textarea
-                aria-label={"Note for " + item.title}
+                aria-label={overview ? "General feedback" : "Note for " + item.title}
                 key={key}
                 ref={note}
                 rows={1}
-                placeholder={canEdit ? "Add a note…" : "Decision access required"}
+                placeholder={
+                  !canEdit
+                    ? "Decision access required"
+                    : overview
+                      ? "General feedback"
+                      : "Add a note…"
+                }
                 readOnly={!canEdit}
                 value={reply.note ?? ""}
                 maxLength={65536}
@@ -520,7 +564,7 @@ function ReviewPage({ session }: { session: Review }) {
           <p className="muted">
             {principal.author} · {context(item)}
           </p>
-          {canEdit && (
+          {canEdit && !overview && (
             <Press className="line" onPress={() => setPanel("request")}>
               <GitFork />
               {reply.request ? "Edit variant request" : "Request variants"}
@@ -552,7 +596,7 @@ function ReviewPage({ session }: { session: Review }) {
               </Press>
             </>
           )}
-          {canEdit && (
+          {canEdit && !overview && (
             <Press
               className="line"
               onPress={() => {
@@ -564,10 +608,12 @@ function ReviewPage({ session }: { session: Review }) {
               {reply.decision === "defer" ? "Resume item" : "Defer item"}
             </Press>
           )}
-          <Press className="line" onPress={openFilters}>
-            <ListFilter />
-            Filter review
-          </Press>
+          {items.some((i) => i.kind !== "overview") && (
+            <Press className="line" onPress={openFilters}>
+              <ListFilter />
+              Filter review
+            </Press>
+          )}
           <Press className="line" onPress={() => setPanel("revisions")}>
             <HistoryIcon />
             Revision history
@@ -580,7 +626,7 @@ function ReviewPage({ session }: { session: Review }) {
             {dark ? <Sun /> : <Moon />}
             {dark ? "Light mode" : "Dark mode"}
           </Press>
-          {rows.length > 1 && (
+          {!overview && rows.length > 1 && (
             <div className="sheet-actions">
               <Press onPress={() => step(-1)}>
                 <ChevronLeft />
@@ -592,6 +638,11 @@ function ReviewPage({ session }: { session: Review }) {
               </Press>
             </div>
           )}
+        </Sheet>
+      )}
+      {panel === "description" && (
+        <Sheet title={item.title} close={close}>
+          <p className="preserve">{message}</p>
         </Sheet>
       )}
       {panel === "details" && (

@@ -74,6 +74,7 @@ function Comparison(props: MediaStripProps) {
   const current = variants[index];
   const count = variants.length;
   const frame = frames[index] ?? 0;
+  const overview = kind === "overview" && !expanded;
 
   // Keep the entire strip in the same DOM tree. Promoting it to the top layer
   // preserves iframe navigation, video playback, and storyboard positions.
@@ -257,7 +258,7 @@ function Comparison(props: MediaStripProps) {
         {expanded || scrollable ? controls([assets[index]]) : comparisonControls}
         <div
           ref={track}
-          className="media-track"
+          className={overview ? "media-track overview-track" : "media-track"}
           data-scrollable={scrollable}
           tabIndex={!expanded ? 0 : -1}
           role="group"
@@ -391,6 +392,8 @@ function Comparison(props: MediaStripProps) {
                         <span className="media-check">{selected && <Check />}</span>
                         {description}
                       </Press>
+                    ) : overview ? (
+                      <h2>{name}</h2>
                     ) : (
                       caption && <strong title={name}>{description}</strong>
                     )}
@@ -403,11 +406,12 @@ function Comparison(props: MediaStripProps) {
                         onClick={openPreview}
                       >
                         <Maximize />
-                        {!caption && "Expand"}
+                        {!caption && !overview && "Expand"}
                       </button>
                     )}
                   </div>
                 )}
+                {overview && <p className="direction-description">{variant.description}</p>}
               </div>
             );
           })}

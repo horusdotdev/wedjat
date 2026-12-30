@@ -31,7 +31,14 @@ test("storyboard and draft survive keyboard navigation, zoom, rotation and viewp
   ]) {
     await page.setViewportSize({ width, height });
     await expect(note(page)).toHaveValue("Retain frame two");
-    await expect(page.locator("main header")).toContainText("390 × 844");
+    await expect(
+      page.locator("main header").getByText(cart.question!, { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Review options" }).click();
+    const options = page.getByRole("dialog", { name: "Review options" });
+    await expect(options.getByText("390 × 844 · dark · r1")).toBeInViewport();
+    await options.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(options).toBeHidden();
     await expect(page.getByRole("button", { name: /Send feedback/ })).toBeInViewport();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

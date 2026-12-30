@@ -45,6 +45,7 @@ function Entry({ session, draft }: { session: Review; draft: Reply }) {
     <div className="stack">
       <b>{item?.title ?? draft.itemId}</b>
       <small>
+        {item?.kind === "overview" && "General feedback · "}
         {item ? context({ ...item, revision: draft.revision }) : "r" + draft.revision}
         {draft.variantId ? " · " + draft.variantId : ""}
         {item && item.revision > draft.revision ? " · Earlier revision" : ""}

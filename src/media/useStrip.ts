@@ -13,8 +13,22 @@ function align(track: HTMLElement, index: number, smooth = false) {
   });
 }
 
+// Make space for a heading and four lines of explanation under each still.
+// A narrow screenshot shouldn't force the caption into a phone-width column.
+function overviewLayout(room: Size, target: Size, count: number) {
+  const gap = 32;
+  const even = room.width / count - gap;
+  const fits = count === 1 || even >= 268;
+  const limit = Math.max(1, fits ? even : room.width - gap);
+  const height = Math.max(96, room.height - 156 - (fits ? 0 : 36));
+  const ratio = target.width / target.height;
+  const width = Math.min(limit, height * ratio, Math.max(260, target.width));
+  const card = Math.min(limit, Math.max(340, width));
+  return { gap: fits ? gap : room.width - card, fits, card, width, height: width / ratio };
+}
+
 export function useStrip(
-  { item: { variants }, activeId, choices, onActive }: MediaStripProps,
+  { item: { variants, kind }, activeId, choices, onActive }: MediaStripProps,
   target: Size,
   expanded: boolean,
   hasControls: boolean,
@@ -29,13 +43,16 @@ export function useStrip(
   );
   const count = variants.length;
   const storyboard = variants.some((v) => v.artifacts.length > 1);
+  const overview = kind === "overview";
   // Keep the strip centered while swiping between interactive and static cards.
-  const layout = compareLayout(
-    { width: room.width, height: room.height - (hasControls ? 52 : 0) },
-    target,
-    count,
-    storyboard,
-  );
+  const layout = overview
+    ? overviewLayout(room, target, count)
+    : compareLayout(
+        { width: room.width, height: room.height - (hasControls ? 52 : 0) },
+        target,
+        count,
+        storyboard,
+      );
   const scrollable = !expanded && !layout.fits;
   const animate = useRef(false);
 
@@ -92,7 +109,7 @@ export function useStrip(
       if (
         e.pointerType !== "mouse" ||
         e.button !== 0 ||
-        (e.target as Element).closest("button,video")
+        (e.target as Element).closest("button,video,.direction-description")
       )
         return;
       drag = { id: e.pointerId, x: e.clientX, left: row!.scrollLeft, started: false };
@@ -120,7 +137,9 @@ export function useStrip(
       scroll();
     }
     function wheel(event: WheelEvent) {
+      const card = overview && (event.target as Element).closest(".media-card");
       if (
+        (card && card.scrollHeight > card.clientHeight) ||
         event.ctrlKey ||
         event.shiftKey ||
         event.deltaX ||
@@ -148,6 +167,6 @@ export function useStrip(
       row.removeEventListener("pointercancel", end);
       row.removeEventListener("wheel", wheel);
     };
-  }, [scrollable, layout.card, layout.gap]);
+  }, [scrollable, layout.card, layout.gap, overview]);
   return { root, track, index, layout, scrollable, show, storyboard };
 }

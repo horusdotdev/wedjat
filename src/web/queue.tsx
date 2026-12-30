@@ -11,6 +11,7 @@ import {
   Layers3,
   ListFilter,
   Moon,
+  PanelsTopLeft,
   Search,
   Sun,
   WandSparkles,
@@ -36,6 +37,7 @@ const labels = {
   progress: "Progress",
 };
 export type Filters = Partial<Record<(typeof keys)[number] | "query", string>>;
+const isScreen = (item: Item) => item.kind !== "overview";
 
 function value(item: Item, key: (typeof scopeKeys)[number]) {
   if (key === "viewport") return viewport(item.scope);
@@ -53,6 +55,8 @@ export const isOpen = (session: Review, item: Item) =>
 export function filtered(session: Review, filters: Filters): Item[] {
   const query = filters.query?.trim().toLowerCase();
   return session.snapshot.items.filter((item) => {
+    // The introduction stays available outside the filtered screen queue.
+    if (!isScreen(item)) return false;
     if (
       query &&
       ![item.id, item.title, item.section, item.question, context(item)]
@@ -96,7 +100,7 @@ export function FilterForm({
   canEdit: boolean;
   canDecide: boolean;
 }) {
-  const all = session.snapshot.items,
+  const all = session.snapshot.items.filter(isScreen),
     items = filtered(session, filters);
   const open = items.filter((i) => isOpen(session, i) && session.canEdit(i));
   const suggested = open.filter((i) => i.kind === "concept" && i.suggestion?.choices.length).length;
@@ -161,7 +165,13 @@ export function FilterForm({
   );
 }
 
-const symbols = { concept: Columns2, finding: CircleAlert, proposal: Image, change: Layers3 };
+const symbols = {
+  concept: Columns2,
+  finding: CircleAlert,
+  proposal: Image,
+  change: Layers3,
+  overview: PanelsTopLeft,
+};
 export function Queue({
   session,
   items,
@@ -183,7 +193,8 @@ export function Queue({
   toggle: () => void;
   go: (item: Item) => void;
 }) {
-  const all = session.snapshot.items;
+  const all = session.snapshot.items.filter(isScreen);
+  const intro = session.snapshot.items.find((i) => i.kind === "overview");
   const groups = new Map<string, Item[]>();
   const titles = new Map<string, Set<string>>();
   const duplicates = new Set<string>();
@@ -212,21 +223,27 @@ export function Queue({
       <div className="progress">
         <div className="progress-top">
           <h2>{session.snapshot.review.title}</h2>
-          <Press
-            className={"icon " + (activeFilters ? "accent" : "")}
-            label="Filter review"
-            onPress={openFilters}
-          >
-            <ListFilter />
-          </Press>
+          {all.length > 0 && (
+            <Press
+              className={"icon " + (activeFilters ? "accent" : "")}
+              label="Filter review"
+              onPress={openFilters}
+            >
+              <ListFilter />
+            </Press>
+          )}
         </div>
-        <div className="counts">
-          <span>
-            {reviewed} of {items.length} reviewed
-          </span>
-          {!!deferred && <span>{deferred} later</span>}
-        </div>
-        <progress max={items.length || 1} value={reviewed} aria-label="Review progress" />
+        {all.length > 0 && (
+          <>
+            <div className="counts">
+              <span>
+                {reviewed} of {items.length} reviewed
+              </span>
+              {!!deferred && <span>{deferred} later</span>}
+            </div>
+            <progress max={items.length || 1} value={reviewed} aria-label="Review progress" />
+          </>
+        )}
         {activeFilters && (
           <Press onPress={openFilters} className="scope-tag">
             {total}/{all.length} overall · Filtered
@@ -235,6 +252,17 @@ export function Queue({
         )}
       </div>
       <div className="queue-groups">
+        {intro && (
+          <button
+            className="queue-item overview-link"
+            aria-current={current?.kind === "overview" ? "page" : undefined}
+            title={intro.title}
+            onClick={() => go(intro)}
+          >
+            <PanelsTopLeft />
+            <span>Overview</span>
+          </button>
+        )}
         {[...groups].map(([section, rows]) => (
           <section key={section}>
             <h3>{section}</h3>
@@ -272,7 +300,7 @@ export function Queue({
             })}
           </section>
         ))}
-        {!items.length && (
+        {!items.length && (activeFilters || !intro) && (
           <p className="muted">
             {activeFilters ? "No matches. Change your filters." : "Waiting for the first screen."}
           </p>

@@ -214,6 +214,40 @@
 .media-caption .media-expand {
   flex: none;
 }
+.overview-track {
+  align-items: flex-start;
+  max-height: 100%;
+}
+.overview-track[data-scrollable="true"] {
+  max-height: calc(100% - 44px);
+}
+.overview-track .media-card {
+  max-height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-block: 1px;
+}
+.overview-track .media-plane {
+  box-shadow: 0 0 0 1px var(--tint);
+}
+.overview-track .media-caption {
+  width: 100%;
+  height: auto;
+  justify-content: space-between;
+}
+.overview-track h2 {
+  font-size: 20px;
+  line-height: 1.15;
+}
+.direction-description {
+  width: 100%;
+  white-space: pre-line;
+  font-size: 15px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--ink) 34%, var(--muted));
+  user-select: text;
+  -webkit-user-select: text;
+}
 .media-caption .media-expand:only-child {
   padding-inline: 18px;
 }
