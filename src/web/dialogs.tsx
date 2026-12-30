@@ -57,12 +57,9 @@ export function FeedbackSheet({
   session,
   close,
   sent,
-}: DialogProps & { sent: (receipt: Submission) => void }) {
-  // Capture exactly what was shown. A late save must not enter this batch.
-  const [entries] = useState<Reply[]>(() => session.batch?.entries ?? session.sendable);
-  const [selected, setSelected] = useState(
-    () => new Set(entries.length === 1 || session.batch ? entries.map(targetKey) : []),
-  );
+  entries,
+}: DialogProps & { entries: Reply[]; sent: (receipt: Submission) => void }) {
+  const [selected, setSelected] = useState(() => new Set(entries.map(targetKey)));
   const batch = entries.filter((d) => selected.has(targetKey(d)));
   const blocked = [...session.pending.values()];
   const stale = !session.batch && batch.some((d) => session.stale(d));

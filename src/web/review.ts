@@ -221,7 +221,7 @@ export class Review {
   private canWrite: (draft: Reply) => boolean;
   readonly drafts = new Map<string, Draft>();
   readonly pending = new Map<string, Pending>();
-  private readonly writing = new Set<string>();
+  private readonly writing = new Map<string, Promise<void>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly listeners = new Set<() => void>();
   private epoch = 0;
@@ -377,6 +377,52 @@ export class Review {
       (d) => this.unsent(d) && this.canWrite(d) && !this.pending.has(targetKey(d)),
     );
   }
+  private get saving() {
+    return [...this.pending.values()].filter(
+      (p) => !p.error && p.conflict === undefined && this.canWrite(p.draft),
+    );
+  }
+  get feedbackCount() {
+    return this.batch?.entries.length ?? this.sendable.length + this.saving.length;
+  }
+  // Freeze the scope at the time of the press. Wait for older writes on the
+  // same targets, but never silently add edits made while we were waiting.
+  async prepareFeedback(): Promise<Reply[] | undefined> {
+    if (this.sending || this.revoked) return;
+    this.submitError = "";
+    this.changedEntries.clear();
+    if (this.batch) return this.batch.entries;
+    const entries = this.sendable;
+    const saving = this.saving;
+    if (!saving.length) return entries;
+    this.sending = true;
+    this.emit();
+    try {
+      await Promise.all(
+        saving.map(async (edit) => {
+          const key = targetKey(edit.draft);
+          const writing = this.writing.get(key);
+          if (writing) await writing;
+          if (this.pending.get(key) === edit && !edit.error) await this.flush(key);
+        }),
+      );
+      for (const edit of saving) {
+        const key = targetKey(edit.draft);
+        const saved = this.drafts.get(key);
+        const draft = edit.draft.note?.trim() ? edit.draft : { ...edit.draft, note: undefined };
+        if (this.pending.has(key) || !saved || !sameFeedback(saved, draft)) {
+          this.submitError =
+            "Feedback changed or could not be saved. Review your drafts before sending.";
+          return;
+        }
+        if (this.unsent(saved)) entries.push(saved);
+      }
+      return entries;
+    } finally {
+      this.sending = false;
+      this.emit();
+    }
+  }
   edit(item: Item, fields: Feedback) {
     const key = itemKey(item),
       prior = this.reply(item);
@@ -399,16 +445,25 @@ export class Review {
     );
   }
   async flush(key: string) {
+    const writing = this.writing.get(key);
+    if (writing) return writing;
     const pending = this.pending.get(key);
-    if (
-      !pending ||
-      pending.conflict !== undefined ||
-      this.writing.has(key) ||
-      this.revoked ||
-      !this.canWrite(pending.draft)
-    )
+    if (!pending || pending.conflict !== undefined || this.revoked || !this.canWrite(pending.draft))
       return;
-    this.writing.add(key);
+    const save = this.write(key, pending);
+    this.writing.set(key, save);
+    try {
+      await save;
+    } finally {
+      this.writing.delete(key);
+      this.persist();
+      this.emit();
+      const current = this.pending.get(key);
+      if (current && !current.error && current.conflict === undefined && !this.timers.has(key))
+        this.schedule(key, 0);
+    }
+  }
+  private async write(key: string, pending: Pending) {
     clearTimeout(this.timers.get(key));
     this.timers.delete(key);
     if (pending.error) {
@@ -439,13 +494,6 @@ export class Review {
         // export or explicit retry without replaying it on every refresh.
         if (error.status === 403) current.manualRetry = true;
       }
-    } finally {
-      this.writing.delete(key);
-      this.persist();
-      this.emit();
-      const current = this.pending.get(key);
-      if (current && !current.error && current.conflict === undefined && !this.timers.has(key))
-        this.schedule(key, 0);
     }
   }
   resolve(key: string, local: boolean) {

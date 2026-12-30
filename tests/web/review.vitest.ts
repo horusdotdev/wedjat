@@ -33,13 +33,55 @@ const snapshot: Snapshot = {
 };
 const primary = itemKey(item);
 const secondary = itemKey(other);
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("sessionStorage", undefined);
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe("reviewer queue", () => {
+  it("waits for a running save, includes the last edit and leaves later drafts private", async () => {
+    const slow = Promise.withResolvers<Draft>();
+    const execute = vi.fn(async (cmd: Command) => {
+      if (cmd.op !== "saveDraft") throw Error("not a save");
+      if (cmd.draft.itemId === item.id && cmd.draft.version === 0) return slow.promise;
+      return { ...draft, ...cmd.draft, version: cmd.draft.version + 1 };
+    });
+    const session = new Review(snapshot, execute as Execute);
+    session.edit(item, { note: "one" });
+    void session.flush(primary);
+    session.edit(item, { note: "two" });
+    expect(session.feedbackCount).toBe(1);
+    const preparing = session.prepareFeedback();
+    expect(session.sending).toBe(true);
+    expect(await session.prepareFeedback()).toBeUndefined();
+    session.edit(other, { note: "later" });
+    await session.flush(secondary);
+    slow.resolve({ ...draft, note: "one" });
+    expect(await preparing).toMatchObject([{ itemId: item.id, version: 2, note: "two" }]);
+    expect(session.feedbackCount).toBe(2);
+    expect(session.sending).toBe(false);
+  });
+
+  it("stops a send when a pending save conflicts and keeps the remaining draft eligible", async () => {
+    const execute = vi.fn(async () => {
+      throw { status: 409, details: { current: draft } };
+    });
+    const second = { ...draft, itemId: other.id };
+    const session = new Review({ ...snapshot, drafts: [second] }, execute as Execute);
+    session.edit(item, { note: "Local edit" });
+    expect(session.feedbackCount).toBe(2);
+    expect(await session.prepareFeedback()).toBeUndefined();
+    expect(session.submitError).toContain("could not be saved");
+    expect(session.status(primary)).toBe("Conflict");
+    expect(session.feedbackCount).toBe(1);
+    expect(await session.prepareFeedback()).toEqual([second]);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("serializes saves for one target while other items can complete", async () => {
     const slow = Promise.withResolvers<Draft>();
     const execute = vi.fn(async (cmd: Command) => {

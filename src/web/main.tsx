@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   CircleCheck,
   Ellipsis,
   Eye,
@@ -21,7 +22,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import type { Item } from "../contracts";
+import type { Item, Submission } from "../contracts";
 import { assetUrl, execute, initialize, subscribe } from "../fate/browser";
 import MediaStrip from "../media";
 import { Press, Sheet } from "./controls";
@@ -37,7 +38,7 @@ import {
   Revisions,
 } from "./dialogs";
 import { FilterForm, filtered, type Filters, Queue } from "./queue";
-import { context, describe, humanError, itemKey, ready, Review } from "./review";
+import { context, describe, humanError, itemKey, ready, type Reply, Review } from "./review";
 import "./styles.css";
 
 type Panel =
@@ -45,7 +46,6 @@ type Panel =
   | "filters"
   | "options"
   | "request"
-  | "submit"
   | "history"
   | "revisions"
   | "recover"
@@ -54,6 +54,7 @@ type Panel =
   | "flow"
   | "bulk";
 type BulkConfig = { action: BulkAction; items: Item[]; choice?: string };
+type FeedbackPanel = { type: "submit"; entries: Reply[] } | { type: "recover" };
 function initialTheme() {
   try {
     const saved = localStorage.getItem("wedjat:theme");
@@ -72,10 +73,14 @@ function ReviewPage({ session }: { session: Review }) {
   useSyncExternalStore(session.subscribe, session.revision);
   const { review, principal, items } = session.snapshot;
   const [dark, setDark] = useState(initialTheme);
-  const [panel, setPanel] = useState<Panel>();
+  const [activePanel, setPanel] = useState<Panel>();
+  // A slow save or lost receipt can finish while a different dialog owns input.
+  const [feedback, setFeedback] = useState<FeedbackPanel>();
+  const panel = activePanel ?? feedback?.type;
   const [filters, setFilters] = useState<Filters>({});
   const [editing, setEditing] = useState<Filters>({});
   const [bulk, setBulk] = useState<BulkConfig>();
+  const pressedRetry = useRef<string>(undefined);
   const [notice, setNotice] = useState("");
   const note = useRef<HTMLTextAreaElement>(null);
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -96,7 +101,7 @@ function ReviewPage({ session }: { session: Review }) {
   const canGiveFeedback = principal.roles.includes("feedback");
   const canEdit = !!item && session.canEdit(item);
   const canDecide = canEdit && principal.roles.includes("decide");
-  const close = () => setPanel(undefined);
+  const close = () => (activePanel ? setPanel(undefined) : setFeedback(undefined));
   function announce(message: string) {
     setNotice(message);
     clearTimeout(timeout.current);
@@ -238,7 +243,14 @@ function ReviewPage({ session }: { session: Review }) {
   const votes = reply.choices ?? [];
   const status = session.status(key);
   const unsaved = [...session.pending.values()].some((p) => p.error || p.conflict !== undefined);
-  const count = session.batch?.entries.length ?? session.sendable.length;
+  const count = session.feedbackCount;
+  const sendLabel = session.sending
+    ? session.batch
+      ? "Sending…"
+      : "Saving…"
+    : session.batch
+      ? "Retry delivery"
+      : "Send feedback";
   const collaborators = rows.filter((r) => r.section === item.section && r.kind === "concept");
   const message = item.question || item.finding?.recommendation;
   const tools = { session, close };
@@ -252,10 +264,23 @@ function ReviewPage({ session }: { session: Review }) {
         : { decision: "choose", choices: [id] },
     );
   }
-  function viewFeedback() {
-    session.submitError = "";
-    session.changedEntries.clear();
-    setPanel("submit");
+  function sent(receipt: Submission) {
+    setFeedback(undefined);
+    announce(
+      "Sent " + receipt.entries.length + " · " + new Date(receipt.submittedAt).toLocaleTimeString(),
+    );
+  }
+  async function sendFeedback(chooseSubset = false) {
+    if (session.sending || session.revoked) return;
+    const entries = await session.prepareFeedback();
+    if (session.revoked) return;
+    if (!entries && session.pending.size) return setFeedback({ type: "recover" });
+    if (entries && !entries.length) return announce("No changes to send");
+    if (entries && !chooseSubset) {
+      const receipt = await session.submit(entries);
+      if (receipt) return sent(receipt);
+    }
+    setFeedback({ type: "submit", entries: entries ?? session.sendable });
   }
   function showBulk(action: BulkAction, subset: Item[], choice?: string) {
     setBulk({ action, items: subset, choice });
@@ -329,9 +354,14 @@ function ReviewPage({ session }: { session: Review }) {
               </button>
             )}
             {item.suggestion && (
-              <button onClick={() => setPanel("details")}>
-                <Sparkles /> Suggested
-              </button>
+              <Press dialog className="suggestion" onPress={() => setPanel("details")}>
+                <Sparkles />
+                <span>
+                  Suggested ·{" "}
+                  {describe({ decision: "choose", choices: item.suggestion.choices }, item)}
+                </span>
+                <ChevronRight />
+              </Press>
             )}
             {previous && (
               <button onClick={() => setPanel("revisions")}>
@@ -422,16 +452,41 @@ function ReviewPage({ session }: { session: Review }) {
               />
               {!canEdit ? <span>Read only</span> : status && <span role="status">{status}</span>}
             </div>
-            <Press
-              className="primary submit"
-              label={"Send feedback" + (count ? " · " + count : "")}
-              disabled={!count || session.sending}
-              onPress={viewFeedback}
+            <div
+              className="send-actions"
+              title={
+                session.batch
+                  ? "Retry the same delivery"
+                  : "Send all feedback or use the arrow to choose what to send"
+              }
             >
-              <Send />
-              <span>Send feedback</span>
-              {count || null}
-            </Press>
+              <Press
+                className="primary submit"
+                label={sendLabel + (count ? " · " + count : "")}
+                disabled={!count || session.sending}
+                onPressStart={() => {
+                  pressedRetry.current = session.batch?.retryKey;
+                }}
+                onPress={() => {
+                  // A receipt that arrives during a retry must not turn it into a new send.
+                  if (pressedRetry.current === session.batch?.retryKey) void sendFeedback();
+                }}
+                onLongPress={() => void sendFeedback(true)}
+              >
+                <Send />
+                <span>{sendLabel}</span>
+                {count || null}
+              </Press>
+              <Press
+                className="primary icon send-options"
+                label={session.batch ? "Review pending delivery" : "Choose feedback to send"}
+                dialog
+                disabled={!count || session.sending}
+                onPress={() => void sendFeedback(true)}
+              >
+                <ChevronUp />
+              </Press>
+            </div>
           </footer>
         ) : (
           <p className="muted readonly">View only</p>
@@ -567,19 +622,8 @@ function ReviewPage({ session }: { session: Review }) {
           )}
         </Sheet>
       )}
-      {panel === "submit" && (
-        <FeedbackSheet
-          {...tools}
-          sent={(receipt) => {
-            close();
-            announce(
-              "Sent " +
-                receipt.entries.length +
-                " · " +
-                new Date(receipt.submittedAt).toLocaleTimeString(),
-            );
-          }}
-        />
+      {!activePanel && feedback?.type === "submit" && (
+        <FeedbackSheet {...tools} entries={feedback.entries} sent={sent} />
       )}
       {panel === "history" && <History {...tools} />}
       {panel === "recover" && <Recovery {...tools} />}

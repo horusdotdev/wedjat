@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { cart, expect, payment, test } from "./fixtures";
-import { note, saved } from "./reviewer";
+import { note, saved, send } from "./reviewer";
 
 test("touch comparison, theme and keyboard focus at phone and desktop sizes", async ({
   review,
@@ -12,6 +12,7 @@ test("touch comparison, theme and keyboard focus at phone and desktop sizes", as
     {
       ...cart,
       kind: "concept",
+      suggestion: { choices: ["design1"], reason: "Keeps the total in view." },
       variants: designs.map((title, i) => ({
         id: "design" + i,
         title,
@@ -36,6 +37,15 @@ test("touch comparison, theme and keyboard focus at phone and desktop sizes", as
     }
   };
   await expect(button("List")).toBeInViewport();
+  await expect(
+    page.getByRole("group", { name: "Compact", exact: true }),
+  ).toHaveAccessibleDescription("Suggested");
+  const suggestion = button("Suggested · Compact");
+  await expect(suggestion).toBeInViewport();
+  await suggestion.tap();
+  await expect(page.getByRole("dialog")).toContainText("Keeps the total in view.");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /Send feedback/ })).toBeDisabled();
   await expect(page.locator("body")).toHaveClass(/dark/);
   const strip = page.getByRole("group", { name: "Compare previews" });
   await expect(strip).toHaveCSS("scroll-snap-type", /x mandatory/);
@@ -79,6 +89,45 @@ test("touch comparison, theme and keyboard focus at phone and desktop sizes", as
   await capture("desktopdark");
 });
 
+test("holding Send opens the picker without sending, and tapping sends the latest note", async ({
+  review,
+  visit,
+}) => {
+  await review.publish(cart);
+  const page = await visit(review, review.url, {
+    viewport: { width: 320, height: 640 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await note(page).fill("Pending");
+  await saved(page);
+  const send = page.getByRole("button", { name: "Send feedback · 1" });
+  const options = page.getByRole("button", { name: "Choose feedback to send" });
+  for (const control of [send, options, note(page)]) {
+    await expect(control).toBeInViewport({ ratio: 1 });
+    expect((await control.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  }
+  const sheet = page.getByRole("dialog", { name: "Send feedback" });
+  const touch = await page.context().newCDPSession(page);
+  const { x, y, width, height } = (await send.boundingBox())!;
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: x + width / 2, y: y + height / 2 }],
+  });
+  await expect(sheet).toBeVisible();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(sheet.getByRole("checkbox")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await options.press("Enter");
+  await expect(sheet).toContainText("Pending");
+  await page.keyboard.press("Escape");
+  expect((await review.read()).submissions).toEqual([]);
+  await note(page).fill("Final edit");
+  await send.tap();
+  await expect(page.getByRole("status").filter({ hasText: "Sent 1 ·" })).toBeVisible();
+  expect((await review.read()).submissions[0].entries[0].note).toBe("Final edit");
+});
+
 test("variant requests preserve their reviewed status and never offer unavailable targets", async ({
   review,
   visit,
@@ -105,7 +154,7 @@ test("variant requests preserve their reviewed status and never offer unavailabl
   await sheet.getByRole("spinbutton", { name: "Alternatives" }).fill("1");
   await sheet.getByRole("button", { name: "Add request" }).click();
   await saved(page);
-  await page.getByRole("button", { name: "Send feedback · 1" }).click();
+  await page.getByRole("button", { name: "Send feedback · 1" }).click({ button: "right" });
   await expect(sheet).toContainText("Request 1 variant of After");
   await sheet.getByRole("button", { name: "Send 1 change" }).click();
   await expect(sheet).toBeHidden();
@@ -165,8 +214,7 @@ test("editing a whole-screen request after reload preserves its scope through de
   await dialog.getByPlaceholder("Optional instructions").fill("Revisit the entire checkout");
   await dialog.getByRole("button", { name: "Update request" }).click();
   await saved(page);
-  await page.getByRole("button", { name: "Send feedback · 1" }).click();
-  await page.getByRole("button", { name: "Send 1 change" }).click();
+  await send(page, 1);
   await expect(page.getByRole("dialog")).toBeHidden();
   const [receipt] = (await review.read()).submissions;
   expect(receipt.entries[0].request).toEqual({ count: 2, text: "Revisit the entire checkout" });
@@ -203,8 +251,7 @@ test("feedback-only links keep protected decisions readable while other drafts r
   await note(page).fill("Payment note");
   await saved(page);
   await queue.getByRole("button", { name: new RegExp(cart.title) }).click();
-  await page.getByRole("button", { name: "Send feedback · 1" }).click();
-  await page.getByRole("button", { name: "Send 1 change" }).click();
+  await send(page, 1);
   await expect(page.getByRole("dialog")).toBeHidden();
   const receipts = (await review.read()).submissions;
   expect(receipts).toHaveLength(1);

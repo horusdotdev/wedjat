@@ -8,29 +8,19 @@ export const select = (page: Page, title: string) =>
 export const saved = (page: Page) => expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
 export async function preview(page: Page, count: number) {
-  await page.getByRole("button", { name: /Send feedback/ }).click();
+  await page.getByRole("button", { name: "Choose feedback to send" }).click();
   const sheet = page.getByRole("dialog", { name: "Send feedback" });
   await expect(sheet.getByRole("checkbox")).toHaveCount(count);
-  await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count === 1 ? 1 : 0);
+  await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count);
   return sheet;
 }
 
 export async function send(page: Page, count: number, loseReceipt?: Producer) {
-  await expect(
-    page.getByRole("button", { name: "Send feedback · " + count, exact: true }),
-  ).toBeEnabled();
-  const sheet = await preview(page, count);
-  if (count > 1) {
-    await sheet.getByRole("button", { name: "Select all" }).click();
-    await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count);
-  }
+  const button = page.getByRole("button", { name: "Send feedback · " + count, exact: true });
+  const sheet = page.getByRole("dialog", { name: "Send feedback" });
+  await expect(button).toBeEnabled();
   loseReceipt?.proxy.dropNextReceipt();
-  await sheet
-    .getByRole("button", {
-      name: "Send " + count + (count === 1 ? " change" : " changes"),
-      exact: true,
-    })
-    .click();
+  await button.click();
   if (loseReceipt) {
     await expect.poll(() => loseReceipt.proxy.interrupted).toBe(true);
     const first = await loseReceipt.read();

@@ -1,9 +1,12 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { X } from "lucide-react";
 
 type PressProps = {
+  onPressStart?: () => void;
   onPress?: () => void;
+  onLongPress?: () => void;
+  dialog?: boolean;
   label?: string;
   className?: string;
   children: ReactNode;
@@ -12,8 +15,26 @@ type PressProps = {
 };
 
 // Adapted from Trizum's usePressed. The action still fires immediately on release.
-export function Press({ children, onPress, label, disabled, pressed, className = "" }: PressProps) {
+export function Press({
+  children,
+  onPressStart,
+  onPress,
+  onLongPress,
+  dialog,
+  label,
+  disabled,
+  pressed,
+  className = "",
+}: PressProps) {
   const button = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), [disabled]);
+  function openOptions() {
+    clearTimeout(timer.current);
+    held.current = true;
+    onLongPress?.();
+  }
   function dip() {
     const node = button.current;
     if (!node || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -29,8 +50,23 @@ export function Press({ children, onPress, label, disabled, pressed, className =
       className={"press " + className}
       aria-label={label}
       aria-pressed={pressed}
-      onPressStart={dip}
-      onPress={onPress}
+      aria-haspopup={dialog ? "dialog" : undefined}
+      onPressStart={({ pointerType }) => {
+        onPressStart?.();
+        dip();
+        held.current = false;
+        if (onLongPress && pointerType !== "keyboard" && pointerType !== "virtual")
+          timer.current = setTimeout(openOptions, 500);
+      }}
+      onPressEnd={() => clearTimeout(timer.current)}
+      onContextMenu={(event) => {
+        if (!onLongPress || disabled) return;
+        event.preventDefault();
+        openOptions();
+      }}
+      onPress={() => {
+        if (!held.current) onPress?.();
+      }}
       isDisabled={disabled}
     >
       {children}

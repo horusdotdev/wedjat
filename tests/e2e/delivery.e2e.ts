@@ -191,7 +191,10 @@ test("send one selected draft and keep the other private through reload", async 
   await note(page).fill("Private until confirmed");
   await saved(page);
   const sheet = await preview(page, 2);
-  await sheet.getByRole("checkbox", { name: "Include cart r1" }).check();
+  await sheet.getByRole("button", { name: "Clear selection" }).click();
+  await expect(sheet.getByRole("button", { name: "Select changes" })).toBeDisabled();
+  await sheet.getByRole("button", { name: "Select all" }).click();
+  await sheet.getByRole("checkbox", { name: "Include payment r1" }).uncheck();
   await sheet.getByRole("button", { name: "Send 1 change", exact: true }).click();
   await expect(sheet).toBeHidden();
   const first = await review.read();
@@ -207,4 +210,73 @@ test("send one selected draft and keep the other private through reload", async 
   expect(second.submissions[0].entries).toMatchObject([
     { itemId: payment.id, note: "Private until confirmed" },
   ]);
+});
+
+test("an arriving receipt during a retry press cannot send the unselected draft", async ({
+  review,
+  visit,
+}) => {
+  await review.publish([cart, payment]);
+  const page = await visit(review);
+  await note(page).fill("First note");
+  await saved(page);
+  await select(page, payment.title);
+  await note(page).fill("Keep this private");
+  await saved(page);
+  const sheet = await preview(page, 2);
+  await sheet.getByRole("checkbox", { name: "Include payment r1" }).uncheck();
+  review.proxy.dropNextReceipt();
+  await sheet.getByRole("button", { name: "Send 1 change" }).click();
+  await expect(sheet.getByRole("button", { name: "Retry delivery" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  const retry = page.getByRole("button", { name: "Retry delivery · 1" });
+  await retry.hover();
+  await page.mouse.down();
+  review.proxy.restoreDelivery();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const send = page.getByRole("button", { name: "Send feedback · 1" });
+  await expect(send).toBeEnabled();
+  await page.mouse.up();
+  await expect(send).toBeEnabled();
+  await expect(sheet).toBeHidden();
+  await page.reload();
+  await expect(send).toBeEnabled();
+  const { submissions } = await review.read();
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0].entries.map((entry) => entry.itemId)).toEqual([cart.id]);
+});
+
+test("a delayed send failure waits for the open request dialog to close", async ({
+  review,
+  visit,
+}) => {
+  await review.publish(cart);
+  const page = await visit(review);
+  await note(page).fill("Original note");
+  await saved(page);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/fate", async (route) => {
+    if (route.request().postData()?.includes("retryKey")) await release.promise;
+    await route.continue();
+  });
+  review.proxy.dropNextReceipt();
+  await page.getByRole("button", { name: "Send feedback · 1" }).click();
+  await page.getByRole("button", { name: "Request variants" }).click();
+  const instructions = page.getByPlaceholder("Optional instructions");
+  await instructions.fill("Keep these instructions");
+  release.resolve();
+  await expect.poll(() => review.proxy.interrupted).toBe(true);
+  await expect(
+    page.getByRole("button", { name: "Retry delivery · 1", includeHidden: true }),
+  ).toBeEnabled();
+  await expect(instructions).toHaveValue("Keep these instructions");
+  await page.getByRole("button", { name: "Add request" }).click();
+  const sheet = page.getByRole("dialog", { name: "Send feedback" });
+  await expect(sheet.getByRole("button", { name: "Retry delivery" })).toBeEnabled();
+  review.proxy.restoreDelivery();
+  await sheet.getByRole("button", { name: "Retry delivery" }).click();
+  await expect(sheet).toBeHidden();
+  await page.getByRole("button", { name: "Request added" }).click();
+  await expect(instructions).toHaveValue("Keep these instructions");
+  expect((await review.read()).submissions).toHaveLength(1);
 });

@@ -69,10 +69,7 @@ async function run() {
     console.log("draft");
     if ((await read()) !== "submit") throw new Error();
     await page.getByRole("button", { name: /Send feedback/ }).click();
-    const sheet = page.getByRole("dialog", { name: "Send feedback" });
-    await expect(sheet.getByText(note, { exact: true })).toBeVisible();
-    await sheet.getByRole("button", { name: "Send 1 change", exact: true }).click();
-    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("status").filter({ hasText: "Sent 1 ·" })).toBeVisible();
     const queue = page.getByRole("navigation", { name: "Review items" });
     await expect(queue).toContainText("Two colours");
     const document = await page.evaluateHandle(() => window.document);

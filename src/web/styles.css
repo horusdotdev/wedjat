@@ -391,6 +391,23 @@ progress::-moz-progress-bar {
   width: 15px;
   height: 15px;
 }
+.question .suggestion {
+  max-width: 100%;
+  margin-top: 5px;
+  min-height: 34px;
+  gap: 6px;
+  padding: 6px 10px 6px 13px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.suggestion span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggestion:is([data-hovered], [data-pressed]) {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+}
 .banner {
   align-self: center;
   font-size: 13px;
@@ -461,9 +478,23 @@ progress::-moz-progress-bar {
   font-size: 11px;
   font-weight: 500;
 }
-.press.submit {
+.send-actions {
+  display: flex;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.send-actions .press {
   min-height: 50px;
-  padding: 0 18px;
+  min-width: 44px;
+}
+.press.submit {
+  padding: 0 14px 0 18px;
+  border-radius: 99px 0 0 99px;
+}
+.press.send-options {
+  border-radius: 0 99px 99px 0;
+  padding-right: 12px;
+  box-shadow: inset 1px 0 #ffffff60;
 }
 .receipt {
   position: fixed;
@@ -762,9 +793,14 @@ summary {
   .press.submit span {
     display: none;
   }
-  .press.submit {
+  .send-actions .press {
     min-height: 46px;
-    padding: 0 14px;
+  }
+  .press.submit {
+    padding: 0 11px 0 14px;
+  }
+  .question .suggestion {
+    min-height: 44px;
   }
   .decisions {
     margin: 4px auto 7px;
