@@ -172,6 +172,31 @@ describe("stable targets", () => {
 });
 
 describe("credentials and assets", () => {
+  test("a downgraded author cannot send a saved withdrawal or deferral of a final decision", () => {
+    publish(proposal("a"), proposal("b"), proposal("c"));
+    const first = submit("approve", [
+      edit("a", { decision: "approve" }),
+      edit("b", { decision: "discard" }),
+    ]);
+    const cleared = edit("a", {}, 1);
+    const deferred = edit("b", { decision: "defer" }, 1);
+    owner.revoke(human);
+    owner.close();
+    owner = new Authority(directory);
+    const feedback = owner.issue({ author: "lead", roles: ["view", "feedback"] });
+    const unrelated = edit("c", { decision: "defer", note: "later" }, 0, 1, feedback);
+    error(() => submit("clear", [unrelated, cleared], feedback), 403);
+    error(() => submit("defer", [deferred], feedback), 403);
+    error(() => edit("a", { note: "edit after clearing" }, 2, 1, feedback), 403);
+    error(() => edit("b", {}, 2, 1, feedback), 403);
+    expect(feed().submissions).toEqual([first]);
+    expect(submit("ok", [unrelated], feedback).entries[0].decision).toBe("defer");
+    const decider = owner.issue({ author: "lead", roles: ["view", "feedback", "decide"] });
+    const authorized = submit("clear", [cleared, deferred], decider);
+    expect(authorized.entries.map((entry) => entry.decision)).toEqual([undefined, "defer"]);
+    expect(authorized.entries.map((entry) => entry.changed)).toEqual([["decision"], ["decision"]]);
+  });
+
   test("authors, limited grants and producer roles stay separate", () => {
     publish(proposal("a"), proposal("b"));
     const scoped = owner.issue({ author: "visitor", roles: ["view", "feedback"], itemIds: ["b"] });

@@ -39,7 +39,11 @@ const target = (row: Target) => JSON.stringify([row.itemId, row.revision, row.va
 const fields = ["note", "decision", "choices", "request"] as const;
 const changed = (next: Feedback, prior?: Feedback) =>
   fields.filter((k) => (k === "request" ? !!next.request : !same(next[k], prior?.[k])));
-const finalDecision = (draft?: Draft) => draft?.decision && draft.decision !== "defer";
+// A cleared or deferred draft can still withdraw a previously submitted final decision.
+function authorizeDecision(actor: Principal, ...states: (Feedback | undefined)[]) {
+  if (states.some((state) => state?.decision && state.decision !== "defer"))
+    requireRole(actor, "decide");
+}
 const publisher = (actor: Principal) =>
   actor.roles.includes("coordinate") || actor.roles.includes("publish");
 const unique = (items: string[]) => {
@@ -342,11 +346,7 @@ export class Authority {
     const key = target(input),
       stored = this.load(actor, key),
       current = stored.draft;
-    if (
-      !actor.roles.includes("decide") &&
-      ((input.decision && input.decision !== "defer") || finalDecision(current))
-    )
-      forbid();
+    authorizeDecision(actor, input, current, stored.previous?.entry);
     const { choices, note, ...rest } = input;
     const next: Draft = {
       ...rest,
@@ -389,7 +389,7 @@ export class Authority {
         conflicts.push(ref);
         continue;
       }
-      if (finalDecision(draft)) requireRole(actor, "decide");
+      authorizeDecision(actor, draft, previous?.entry);
       const entry: Entry = { ...draft, dirty: false, changed: changed(draft, previous?.entry) };
       if (previous) entry.previousSubmissionId = previous.id;
       if (draft.request) entry.requestId = randomUUID();
