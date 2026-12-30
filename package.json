@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.1.2",
   "scripts": {
     "build": "vp build && bun run src/runtime/build.ts",
     "build:web": "vp build",
@@ -11,7 +10,11 @@
     "check": "vp check && pnpm run typecheck",
     "test": "vp test run",
     "test:runtime": "bun test tests/runtime",
-    "test:portable": "bun run experiments/portable/smoke.ts"
+    "test:portable": "bun run experiments/portable/smoke.ts",
+    "test:core": "bun test tests/core",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
+    "test:fate": "bun run tests/fate/compiled.ts",
+    "test:forward": "bun run tests/forward/run.ts --local"
   },
   "dependencies": {
     "@nkzw/fate": "3.10.0",
@@ -37,5 +40,6 @@
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plus": "1.11.1",
     "vitest": "5.1.2"
-  }
+  },
+  "packageManager": "pnpm@11.1.2"
 }
