@@ -2,22 +2,24 @@
 
 [Technical design](design.md) · [Glossary](../CONTEXT.md) · [Development checks](../README.md#development-checks)
 
-Wedjat 0.1.0 supports a local review from publication through partial delivery and restart. A fresh agent reviewed Wedjat itself, and two linked machines exchanged real evidence. The remaining release checks include a browser on a second device using the private forward, publication and installation from the pinned release.
+Wedjat 0.1.0 supports a local review from publication through partial delivery and restart. A fresh agent reviewed Wedjat itself. Two linked machines exchanged evidence, and a browser on a second machine recovered a private draft over a test forward. Publication and installation from the pinned release remain pending.
 
 ## 0. Validate assumptions
 
-| Experiment                                               | Recorded result                                                                                                                                                                        | Remaining check                                                                                   |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| [Portable executable](../experiments/portable/README.md) | The macOS arm64 Vite+ and Bun probe ran stdin and file scripts, embedded React and recovered SQLite data with an empty PATH and a read-only install.                                   | Repeat on a clean recipient machine for each release target.                                      |
-| [Forwarding and Fate](fate.md)                           | Chromium loaded a protected image, recovered a private draft and showed a live revision through a loopback proxy. The adapter recovered from stream interruption and buffered updates. | Run the [second-device procedure](../tests/forward/README.md) through an actual private forward.  |
-| [Artifact isolation](isolation.md)                       | Chromium, Firefox and WebKit exercised interactive controls, protected downloads and blocked parent and network access.                                                                | Support the documented offline DOM subset. Use stills or recordings for unsupported browser APIs. |
-| [Peer viability](peer.md#phase-0-experiment)             | Separately compiled Linux x64 and macOS arm64 peers exchanged and verified data in both directions using direct WebRTC and orchestrator signaling.                                     | Verify connectivity for each deployment that needs a relay.                                       |
+| Experiment                                               | Recorded result                                                                                                                                              | Remaining check                                                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| [Portable executable](../experiments/portable/README.md) | The macOS arm64 Vite+ and Bun probe ran stdin and file scripts, embedded React and recovered SQLite data with an empty PATH and a read-only install.         | Repeat on a clean recipient machine for each release target.                                      |
+| [Forwarding and Fate](fate.md)                           | [Chrome on macOS](../tests/forward/README.md#two-machine-webrtc-test) opened a Linux review over a private WebRTC test forward and recovered from an outage. | Native T3 Desktop forwarding remains unverified.                                                  |
+| [Artifact isolation](isolation.md)                       | Chromium, Firefox and WebKit exercised interactive controls, protected downloads and blocked parent and network access.                                      | Support the documented offline DOM subset. Use stills or recordings for unsupported browser APIs. |
+| [Peer viability](peer.md#phase-0-experiment)             | Separately compiled Linux x64 and macOS arm64 peers exchanged and verified data in both directions using direct WebRTC and orchestrator signaling.           | Verify connectivity for each deployment that needs a relay.                                       |
 
 ## 1. Complete one real review
 
 **Local review verified.** A producer can publish evidence from a trusted script and exit. The detached owner serves an embedded reviewer and persists decisions. In the [local Chromium rehearsal](../tests/forward/README.md), a new tab recovered a draft and the producer read the submitted note on its original revision. The [runtime tests](../tests/runtime/session.test.ts) verified separate owners, ports, credentials and evidence across restarts.
 
-The [compiled delivery journey](../tests/e2e/delivery.e2e.ts) checks retrying a dropped receipt, reading feedback by cursor and leaving other items untouched. The proxy runs on one host. A browser on another device still needs to load evidence, save, send and reconnect through the host's forwarded URL.
+**Second-machine recovery verified on `30794a8`.** [Chrome 159 on macOS](../tests/forward/README.md#two-machine-webrtc-test) decoded the Linux owner's image and recovered a private draft after reload. An intentional outage returned HTTP 503. On reconnect the same document showed revision 2, published during the outage, and retained the draft. This result applies to the temporary authenticated WebRTC route and that build.
+
+The [compiled delivery journey](../tests/e2e/delivery.e2e.ts) checks retrying a dropped receipt, reading feedback by cursor and leaving other items untouched on one host. Repeat the two-machine test on the release build and include submission and receipt verification through the intended host forward.
 
 ## 2. Make interruption and collaboration safe
 

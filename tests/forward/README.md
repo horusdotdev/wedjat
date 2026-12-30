@@ -1,6 +1,6 @@
 # Private second-device review
 
-Run from the Wedjat repository root with Bun and a production `dist/wedjat` built from the same checkout. The packaging probe cannot display the reviewer. The reviewer machine needs a POSIX shell, Node on the noninteractive SSH path, a directory with `@playwright/test` installed, and that version's Chromium. It needs no Wedjat installation.
+The checked-in driver supports loopback and an existing SSH route. Run it from the Wedjat repository root with Bun and a production `dist/wedjat` built from the same checkout. For SSH, the reviewer machine needs a POSIX shell, Node on the noninteractive SSH path, a directory with `@playwright/test` installed, and that version's Chromium. It needs no Wedjat installation.
 
 ## Local rehearsal
 
@@ -10,11 +10,19 @@ bun run tests/forward/run.ts --local
 
 This runs both processes locally using the loopback HTTP proxy. Record this result separately from any device test.
 
-## Verification on 2026-12-30
+### Verification on 2026-12-30
 
 Both the command above and `pnpm run test:forward` passed on macOS arm64 with the production Wedjat 0.1.0 executable (SHA-256 `12914866217db5217f0cea7c5a0ac1c29b8af9049adccd406134f30d6dcc73d2`). Chromium decoded the image, restored the private draft in a fresh tab, and submitted one entry. The owner received the expected note and revision. The same browser document showed the update, retained the earlier note until switching, and displayed it in history afterward. The temporary review directories were removed. The test allows either live notifications or polling to trigger the update.
 
-The two-device check remains pending. Both linked environments answered T3, but this Mac had no matching SSH trust records for either local host name and Tailscale was stopped. No trust or network settings were changed.
+## Two-machine WebRTC test
+
+On 2026-12-30, Chrome 159 on macOS opened a review served by the compiled Linux owner at commit `30794a8`. A temporary authenticated WebRTC fixture privately forwarded reviewer HTTP traffic between the two machines.
+
+1. Chrome decoded a 32 × 20 image, saved a private draft and recovered it after a reload.
+2. An intentional disconnection returned HTTP 503. The producer published revision 2 during the outage.
+3. After reconnection, the open document showed the new revision without another reload and retained the private draft. Cleanup was confirmed.
+
+This run verified remote viewing, saving and reconnection on that build. The temporary fixture is separate from the checked-in driver. Submission and receipt checks above ran on loopback. Native T3 Desktop forwarding and the SSH driver remain unverified. The Mac lacked matching SSH trust records for both linked hosts and Tailscale was stopped. No trust or network settings were changed.
 
 ## Private HTTP through T3 Desktop
 
@@ -53,4 +61,4 @@ Use the linked environment inventory to identify TrizumBook Pro and TrizumBox. A
 
 > Check only pre-existing private SSH trust from this machine to the other named linked machine using the preflight above. Report the direction, whether strict batch login works, and whether Node, Playwright, Chromium and private stream-local forwarding are available. Do not change trust or permissions, scan hosts or expose a port. If this machine has the matching Wedjat checkout, production executable and Bun, run the driver here against the other authorized device. Report the exact device roles, pass or failing stage and cleanup status only. Keep credentials out of task messages.
 
-If the original Mac must remain the owner, report any alternate direction separately. A reversed run or a local rehearsal cannot confirm that specific route. If no approved SSH path exists, leave the device check pending.
+If the original Mac must remain the owner, report any alternate direction separately. A reversed run or a local rehearsal cannot confirm that specific route. If no approved SSH path exists, leave the SSH check pending.
