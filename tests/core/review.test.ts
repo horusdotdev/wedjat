@@ -41,6 +41,115 @@ function error(fn: () => unknown, status: number) {
   throw new Error("Expected failure");
 }
 
+describe("review overview", () => {
+  function overview(): PublishItem {
+    const still = owner.putAsset(agent, new Uint8Array([1]), "image/png");
+    return {
+      id: "intro",
+      title: "From avatar to profile",
+      kind: "overview",
+      variants: [
+        { id: "parts", title: "Parts", description: "Start with a shape.", artifacts: [still] },
+        { id: "looks", title: "Looks", description: "Try a preset.", artifacts: [still] },
+      ],
+    };
+  }
+
+  test("opens first even when added later, retains revisions and delivers general notes independently", () => {
+    const intro = overview();
+    publish(proposal("editor"), proposal("profile"));
+    publish(intro);
+    const note = edit("intro", { note: "Keep both approaches" });
+    const decision = edit("editor", { decision: "approve" });
+    const submission = submit("general", [note]);
+    expect(submission.entries).toMatchObject([
+      { itemId: "intro", revision: 1, changed: ["note"], note: "Keep both approaches" },
+    ]);
+    owner.execute(agent, { op: "ack", submissionId: submission.id });
+    publish({ ...intro, parent: 1, question: "Compare the two paths.", variants: [] });
+    owner.close();
+    owner = new Authority(directory);
+    const { items, drafts } = snapshot();
+    expect(items.map((item) => item.id)).toEqual(["intro", "editor", "profile"]);
+    expect(items[0]).toMatchObject({ revision: 2, variants: intro.variants });
+    expect(drafts.filter((d) => d.dirty)).toEqual([decision]);
+    expect(feed().submissions[0].acknowledgedBy).toEqual(["studio"]);
+    expect(edit("intro", { note: "Different note" }, 0, 2).version).toBe(1);
+    expect(submit("screen", [decision]).entries[0].decision).toBe("approve");
+  });
+
+  test("item grants exclude the overview, its media and its feedback in mixed batches", () => {
+    const intro = overview();
+    const scoped = owner.issue({
+      author: "lead",
+      roles: ["view", "feedback"],
+      itemIds: ["editor"],
+    });
+    const producer = owner.issue({
+      author: "peer",
+      roles: ["view", "publish"],
+      itemIds: ["intro"],
+    });
+    error(() => owner.execute(producer, { op: "publish", items: [intro] }), 403);
+    publish(intro, proposal("editor"));
+    submit("all", [edit("intro", { note: "General" }), edit("editor", { note: "Specific" })]);
+    const { items, drafts, submissions } = snapshot(scoped);
+    expect(items.map((item) => item.id)).toEqual(["editor"]);
+    expect(drafts.map((d) => d.itemId)).toEqual(["editor"]);
+    expect(submissions[0].entries.map((e) => e.itemId)).toEqual(["editor"]);
+    error(() => owner.asset(scoped, intro.variants[0].artifacts[0].id), 404);
+    error(() => owner.execute(scoped, { op: "history", itemId: "intro" }), 403);
+    error(() => edit("intro", { note: "Hidden" }, 1, 1, scoped), 403);
+  });
+
+  test("one stable overview per review and one described still per direction", () => {
+    const intro = overview();
+    const first = intro.variants[0];
+    const video = owner.putAsset(agent, new Uint8Array([2]), "video/mp4");
+    const second = { ...intro, id: "second" };
+    error(() => publish(intro, second), 400);
+    error(() => publish({ ...intro, variants: [] }), 400);
+    for (const invalid of [
+      { description: undefined },
+      { description: "   " },
+      { artifacts: [] },
+      { artifacts: [asset] },
+      { artifacts: [video] },
+      { artifacts: [...first.artifacts, ...first.artifacts] },
+      { status: "pending" as const },
+    ]) {
+      error(() => publish({ ...intro, variants: [{ ...first, ...invalid }] }), 400);
+    }
+    expect(snapshot().items).toHaveLength(0);
+    error(() => owner.asset(human, first.artifacts[0].id), 404);
+    publish(intro, proposal("editor"));
+    error(() => publish(second), 400);
+    error(() => publish({ ...intro, id: "editor", parent: 1 }), 400);
+    error(() => publish({ ...proposal("intro"), parent: 1 }), 400);
+  });
+
+  test("only item-wide notes are valid, even with full decision access", () => {
+    publish(overview());
+    for (const decision of ["approve", "discard", "defer", "choose"] as const) {
+      error(() => edit("intro", { decision }), 400);
+    }
+    error(() => edit("intro", { choices: ["looks"], decision: "choose" }), 400);
+    error(() => edit("intro", { request: { count: 1, text: "More" } }), 400);
+    error(
+      () =>
+        owner.execute(human, {
+          op: "saveDraft",
+          draft: { itemId: "intro", version: 0, revision: 1, variantId: "looks", note: "Specific" },
+        }),
+      400,
+    );
+    expect(snapshot().drafts).toEqual([]);
+    const writer = owner.issue({ author: "reviewer", roles: ["view", "feedback"] });
+    const draft = edit("intro", { note: "One general thought" }, 0, 1, writer);
+    expect(edit("intro", {}, draft.version, 1, writer).dirty).toBe(false);
+  });
+});
+
 describe("partial delivery and recovery", () => {
   test("25 of 202, lost response, restart, duplicate submit, independent acknowledgement", () => {
     publish(...Array.from({ length: 202 }, (_, i) => proposal(String(i))));

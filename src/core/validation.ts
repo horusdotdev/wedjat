@@ -83,6 +83,7 @@ const asset = z.strictObject({
 const variant = z.strictObject({
   id,
   title,
+  description: text.trim().min(1).optional(),
   artifacts: z.array(asset).max(256),
   role: z.enum(["before", "after", "option"]).optional(),
   status: z.enum(["pending", "ready", "failed"]).optional(),
@@ -106,7 +107,7 @@ const suggestion = z.strictObject({
 const publishItem = z.strictObject({
   id,
   title,
-  kind: z.enum(["concept", "proposal", "finding", "change"]),
+  kind: z.enum(["overview", "concept", "proposal", "finding", "change"]),
   section: title.optional(),
   scope: scope.optional(),
   parent: natural.optional(),

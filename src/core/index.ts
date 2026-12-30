@@ -49,6 +49,20 @@ const publisher = (actor: Principal) =>
 const unique = (items: string[]) => {
   if (items.length !== new Set(items).size) fail("Duplicate identifier.");
 };
+const overviewImages = new Set(["image/png", "image/jpeg", "image/webp", "image/avif"]);
+function checkOverview(item: Item) {
+  if (item.suggestion || item.finding || item.sourceId)
+    fail("Put suggestions, findings and linked changes on the detail screens.");
+  for (const variant of item.variants) {
+    if (!variant.description) fail("Describe each overview variant.");
+    if (
+      (variant.status && variant.status !== "ready") ||
+      variant.artifacts.length !== 1 ||
+      !overviewImages.has(variant.artifacts[0].mime)
+    )
+      fail("Each overview variant needs one ready still image (PNG, JPEG, WebP or AVIF).");
+  }
+}
 function ensureScope(actor: Principal, itemId: string) {
   if (!allowed(actor, itemId)) forbid();
 }
@@ -156,7 +170,8 @@ export class Authority {
           USING(item,revision) ORDER BY latest.pos`)
           .all()
           .map((row) => JSON.parse(row.body) as Item)
-          .filter((item) => allowed(actor, item.id));
+          .filter((item) => allowed(actor, item.id))
+          .sort((a, b) => Number(b.kind === "overview") - Number(a.kind === "overview"));
         const drafts = actor.roles.includes("feedback")
           ? this.sql
               .query<{ body: string }, [string]>("SELECT body FROM drafts WHERE author=?")
@@ -245,6 +260,7 @@ export class Authority {
 
   private publish(actor: Principal, input: PublishItem): Item {
     ensureScope(actor, input.id);
+    if (input.kind === "overview") requireRole(actor, "coordinate");
     const current = this.readItem(input.id);
     if ((input.parent ?? 0) !== (current?.revision ?? 0))
       conflict("The parent revision changed. Refresh and retry.", { current: current ?? null });
@@ -253,6 +269,17 @@ export class Authority {
       (input.kind !== current.kind || (input.scope && !same(current.scope, input.scope)))
     )
       fail("Use a new item ID for another kind or scope.");
+    // Kind is immutable. Check the first revisions inside the publish transaction.
+    if (
+      input.kind === "overview" &&
+      !current &&
+      this.sql
+        .query(
+          "SELECT 1 FROM revisions WHERE revision=1 AND json_extract(body,'$.kind')='overview' LIMIT 1",
+        )
+        .get()
+    )
+      fail("A review has one overview. Update the existing overview using its parent revision.");
     if (input.sourceId === input.id) fail("An item cannot be its own source.");
     if (input.sourceId) {
       ensureScope(actor, input.sourceId);
@@ -285,6 +312,7 @@ export class Authority {
       publishedAt: Date.now(),
     };
     if (!next.variants.length && !next.finding) fail("Publish at least one variant or finding.");
+    if (next.kind === "overview") checkOverview(next);
     if (next.suggestion?.choices.some((id) => !variants.has(id)))
       fail("Unknown suggested variant.");
     if (current) {
@@ -321,6 +349,11 @@ export class Authority {
     ensureScope(actor, input.itemId);
     const item = this.readItem(input.itemId, input.revision);
     if (!item) missing("Revision");
+    if (
+      item.kind === "overview" &&
+      (input.variantId || input.decision || input.choices || input.request)
+    )
+      fail("An overview only accepts general notes.");
     const exists = (id: string) =>
       item.variants.some((v) => v.id === id && (!v.status || v.status === "ready"));
     if (

@@ -30,6 +30,8 @@ export interface Scope {
 export interface Variant {
   id: string;
   title: string;
+  /** Explain the direction. Each overview variant requires this and one PNG, JPEG, WebP or AVIF still. */
+  description?: string;
   artifacts: Asset[];
   role?: "before" | "after" | "option";
   status?: "pending" | "ready" | "failed";
@@ -54,7 +56,8 @@ export interface PublishItem {
   /** Stable across revisions. Different device/theme/etc scopes require separate IDs. */
   id: string;
   title: string;
-  kind: "concept" | "finding" | "proposal" | "change";
+  /** A coordinator can publish one optional overview per review. It opens first and accepts general notes only. */
+  kind: "overview" | "concept" | "finding" | "proposal" | "change";
   section?: string;
   scope?: Scope;
   /** Required on updates. Omitted on creation. */
