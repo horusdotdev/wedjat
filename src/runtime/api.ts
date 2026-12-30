@@ -1,3 +1,4 @@
+import type { PeerAnswer, PeerOffer, PeerStatus } from "../peer/types";
 import type {
   Asset,
   FeedbackPage,
@@ -10,7 +11,7 @@ import type {
   Variant,
 } from "../contracts.ts";
 
-/** Paths resolve against the runner's working directory. String paths infer the MIME type. */
+/** Paths resolve against the runner's working directory. String paths infer the MIME type. Supply a directory containing a dedicated static index.html export to inline its local resources. */
 export type LocalAsset = string | { path: string; mime?: string } | Asset;
 export type LocalVariant = Omit<Variant, "artifacts"> & { artifacts: LocalAsset[] };
 export type LocalItem = Omit<PublishItem, "variants"> & { variants: LocalVariant[] };
@@ -27,6 +28,7 @@ export interface ReviewerInvite {
 export interface Session extends Review {
   /** Plain loopback origin. Forward this port before appending the invite fragment. */
   origin: string;
+  peers: PeerTools;
   /** Private invitation for the default reviewer. Treat as a secret. */
   url: string;
   invite(options: ReviewerInvite): Promise<string>;
@@ -44,7 +46,32 @@ export interface Session extends Review {
   stop(): Promise<void>;
 }
 
+export interface PeerTools {
+  invite(options: {
+    author: string;
+    itemIds: string[];
+    expiresAt?: number;
+    ttlMs?: number;
+  }): Promise<PeerOffer>;
+  renew(peerId: string): Promise<PeerOffer>;
+  connect(answer: PeerAnswer): Promise<void>;
+  status(): Promise<PeerStatus[]>;
+  revoke(peerId: string): Promise<void>;
+}
+export interface PeerSession extends Pick<
+  Session,
+  "publish" | "inspect" | "history" | "feedback" | "stop"
+> {
+  ready(): Promise<void>;
+  status(): Promise<PeerStatus>;
+  upload(input: LocalAsset): Promise<Asset>;
+  download(assetId: string, destination: string): Promise<void>;
+}
 export interface Wedjat {
+  peers: {
+    accept(offer: PeerOffer): Promise<PeerAnswer>;
+    open(peerId: string): Promise<PeerSession>;
+  };
   create(input: { title: string; id?: string }): Promise<Session>;
   open(id: string): Promise<Session>;
   resume(id: string): Promise<Session>;

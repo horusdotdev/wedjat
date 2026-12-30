@@ -98,7 +98,7 @@ try {
   assert.equal(range.status, 206);
   assert.deepEqual(Buffer.from(await range.arrayBuffer()), pixels.subarray(2, 5));
   const attachment = await fetch(assetUrl(active.id));
-  assert.equal(attachment.headers.get("content-disposition"), "attachment");
+  assert.match(attachment.headers.get("content-disposition") ?? "", /^attachment/);
   assert.equal(attachment.headers.get("content-type"), "application/octet-stream");
   assert.equal((await originalFetch(assetUrl(image.id))).status, 401);
   const target = { itemId: "hero", revision: 1, version: 0 };
@@ -142,6 +142,23 @@ try {
   publish(3);
   await deadline(changed.promise, 6500);
   assert.equal((await execute({ op: "snapshot" })).items[0].revision, 4);
+  stop();
+  const items = Array.from({ length: 202 }, (_, index) => ({
+    id: "bulk-" + index,
+    title: "Screen " + index,
+    kind: "proposal" as const,
+    variants: [{ id: "one", title: "One", artifacts: [image] }],
+  }));
+  authority.execute(publisher, { op: "publish", items });
+  const drafts = await Promise.all(
+    items.map(({ id }, index) =>
+      execute({
+        op: "saveDraft",
+        draft: { itemId: id, revision: 1, version: 0, decision: index < 101 ? "approve" : "defer" },
+      }),
+    ),
+  );
+  assert.equal(drafts.filter((draft) => draft.dirty).length, 202);
   authority.revoke(invite);
   notify();
   await assert.rejects(execute({ op: "snapshot" }), { status: 401 });

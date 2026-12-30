@@ -1,3 +1,4 @@
+import { createLink } from "../link/owner";
 import { Hono } from "hono";
 import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -58,6 +59,7 @@ export function serve(id: string) {
   if (!assets.has("/index.html"))
     throw new Error("The web bundle is not embedded. Build the executable first.");
   const notify = mountBrowser(app, authority);
+  const peers = createLink(dir, authority, notify);
   // Serve only the explicit application bundle. User uploads must go through
   // the capability-checked routes mounted above, even if a path resembles JS.
   app.get("*", (c) => {
@@ -97,7 +99,18 @@ export function serve(id: string) {
   store(dir, "grants.json", secrets);
   const origin = "http://127.0.0.1:" + web.port;
   const link = (token: string) => origin + "/#invite=" + encodeURIComponent(token);
-  const details = { ...authority.review, origin, url: link(secrets.reviewer) };
+  // Keep a usable default invitation on resume. A rotated URL never restores
+  // access through a previously revoked or expired token.
+  function details() {
+    try {
+      authority.authenticate(secrets.reviewer);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "unauthorized") throw error;
+      secrets.reviewer = authority.issue(reviewer({ author: "reviewer" }));
+      store(dir, "grants.json", secrets);
+    }
+    return { ...authority.review, origin, url: link(secrets.reviewer) };
+  }
 
   // A local, private socket is never forwarded with the reviewer listener.
   // Use a short Unix path because macOS limits sockaddr_un to 104 bytes.
@@ -121,8 +134,10 @@ export function serve(id: string) {
       try {
         const body = await request.json();
         switch (body.op) {
+          case "peers":
+            return Response.json(await peers.handle(body));
           case "details":
-            return Response.json(details);
+            return Response.json(details());
           case "stop":
             setTimeout(() => void shutdown(), 30);
             return Response.json(null);
@@ -166,7 +181,8 @@ export function serve(id: string) {
         idle > 0 &&
         Date.now() - lastActive > idle &&
         !web.pendingRequests &&
-        !control.pendingRequests
+        !control.pendingRequests &&
+        !peers.active()
       )
         void shutdown();
     },
@@ -177,9 +193,9 @@ export function serve(id: string) {
     closing = true;
     clearInterval(timer);
     try {
-      await Promise.all([control.stop(true), web.stop(true)]);
-      authority.close();
+      await Promise.all([control.stop(true), web.stop(true), peers.close()]);
     } finally {
+      authority.close();
       rmSync(join(dir, "owner.json"), { force: true });
       rmSync(ipc, { recursive: true, force: true });
       unlock();

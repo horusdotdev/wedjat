@@ -1,6 +1,5 @@
 import { version } from "../../package.json";
 import { wedjat } from "./client";
-import { serve } from "./owner";
 import { runScript } from "./script";
 const usage = `Wedjat ${version}
   wedjat run [script.js]  Execute trusted local JavaScript, or read stdin
@@ -44,15 +43,24 @@ const r = await wedjat.open('REVIEW_ID')
 return r.feedback.wait({since:0, timeout:30000})
 JS
 
+For a self-contained prototype use a dedicated directory containing index.html
+as the artifact. The publisher packages local assets into a single HTML file.
+For a remote producer, send a private offer from r.peers.invite({author,
+itemIds}) through your orchestrator. Have the producer return the answer
+from wedjat.peers.accept(offer). Pass that answer to r.peers.connect(answer).
+The producer can then await (await wedjat.peers.open(offer.peerId)).ready().
+
 Use parent with the observed revision number to update an existing item.
 Use r.stop() to stop the session. Opening again resumes the same review.
 WEDJAT_HOME defaults to ~/.wedjat. WEDJAT_IDLE_MS defaults to 1800000.`,
       );
     case "types":
       return console.log(await Bun.file(import.meta.dir + "/wedjat.d.ts").text());
+    case "peer-daemon":
+      return (await import("../link/daemon")).runPeer(arg ? [arg] : []);
     case "serve":
       if (!arg) throw new Error("Specify an existing review ID.");
-      return console.log(JSON.stringify(serve(arg)));
+      return console.log(JSON.stringify((await import("./owner")).serve(arg)));
     case "run": {
       const source = await (arg && arg !== "-" ? Bun.file(arg) : Bun.stdin).text();
       const value = await runScript(source, wedjat);

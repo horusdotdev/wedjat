@@ -33,6 +33,7 @@ export function mountBrowser(app: Hono, authority: ReviewerAccess): () => void {
     "wedjat-" + createHash("sha256").update(authority.review.id).digest("hex").slice(0, 24);
   const sessions = new Map<string, Session>();
   const bus = createLiveEventBus();
+  let scheduled = false;
 
   function drop(key: string, session: Session) {
     sessions.delete(key);
@@ -85,7 +86,15 @@ export function mountBrowser(app: Hono, authority: ReviewerAccess): () => void {
   function run<C extends Read | Write>(session: Session, command: C): Reply<C> {
     try {
       const value = authority.execute(session.token, command);
-      if (command.op === "saveDraft" || command.op === "submit") notify();
+      // Fate may dispatch a whole batch of draft saves in one turn. Check each
+      // reviewer's cursor once after the batch instead of broadcasting every row.
+      if (!scheduled && (command.op === "saveDraft" || command.op === "submit")) {
+        scheduled = true;
+        setTimeout(() => {
+          scheduled = false;
+          notify();
+        }, 0);
+      }
       return { ok: true, value };
     } catch (reason) {
       if (!(reason instanceof AuthorityError)) throw reason;
@@ -103,7 +112,6 @@ export function mountBrowser(app: Hono, authority: ReviewerAccess): () => void {
       roots: { cursor: view },
       sources: { registry, getSource: () => source },
       maxIds: 8,
-      maxOperations: 64,
       queries: {
         cursor: { resolve: ({ ctx }) => row(ctx) },
         read: {

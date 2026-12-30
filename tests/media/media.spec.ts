@@ -3,15 +3,16 @@ import {build} from 'vite'
 import {resolve} from 'node:path'
 
 let script:string, style:string
+const modules = new Map<string,string>()
 test.beforeAll(async()=>{
   const bundle = await build({
     configFile:false, logLevel:'error',
     define:{'process.env.NODE_ENV':'"production"'},
-    build:{write:false,lib:{entry:resolve('tests/media/fixture.tsx'),name:'fixture',formats:['iife']}}
+    build:{write:false,lib:{entry:resolve('tests/media/fixture.tsx'),name:'fixture',formats:['es']}}
   })
   const {output} = Array.isArray(bundle) ? bundle[0] : 'output' in bundle ? bundle : {output:[]}
   for(const entry of output){
-    if(entry.type==='chunk') script=entry.code
+    if(entry.type==='chunk'){ modules.set('/'+entry.fileName,entry.code); if(entry.isEntry)script=entry.fileName }
     if(entry.type==='asset'&&entry.fileName.endsWith('.css')) style=String(entry.source)
   }
 })
@@ -22,10 +23,10 @@ test.beforeEach(async({page})=>{
     if(path==='/') return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><style>
       body {margin:0;--ink:#111;--paper:#fff;--soft:#eee;--bg:#fafafa;--muted:#666;--tint:#0001;--accent:#6045e9;font:14px system-ui}
       #root{height:100dvh;display:flex;flex-direction:column}input{margin:8px;height:40px}${style}
-      </style><main id="root"></main><script src="/fixture.js"></script>`})
-    if(path==='/fixture.js') return route.fulfill({contentType:'application/javascript; charset=utf-8',body:script})
+      </style><main id="root"></main><script type="module" src="/${script}"></script>`})
+    if(modules.has(path)) return route.fulfill({contentType:'application/javascript; charset=utf-8',body:modules.get(path)})
     if(path==='/live') return route.fulfill({contentType:'application/octet-stream',body:'<button onclick="this.textContent=innerWidth">Start</button>'})
-    return route.fulfill({contentType:'application/octet-stream',body:`<svg xmlns="http://www.w3.org/2000/svg" width="375" height="812"><rect width="100%" height="100%" fill="${path==='/second'?'green':'navy'}"/></svg>`})
+    return route.fulfill({contentType:'image/svg+xml',headers:{'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'},body:`<svg xmlns="http://www.w3.org/2000/svg" width="375" height="812"><rect width="100%" height="100%" fill="${path==='/second'?'green':'navy'}"/></svg>`})
   })
   await page.goto('https://review.test/')
 })

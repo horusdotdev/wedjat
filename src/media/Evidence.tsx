@@ -1,7 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { CircleAlert, Clock3, RefreshCw } from 'lucide-react'
 import type { Asset, Variant } from '../contracts'
-import { InteractivePreview } from '../isolation'
 import type { Size } from './layout'
 
 export function label(variant: Variant) {
@@ -24,9 +23,37 @@ export function Placeholder({variant}: {variant: Variant}) {
 
 type PreviewProps = Size & { url: string; title: string }
 
-// HTML and SVG are served as attachments, never as same-origin documents.
-// Keep SVG in image context and send HTML only to the isolation boundary.
-const Prototype = memo(InteractivePreview)
+interface LoadedPrototype {
+  Preview: typeof import('../isolation').InteractivePreview
+  html: string
+}
+
+// Load the renderer only for HTML and keep the live frame stable across edits.
+const Prototype = memo(function Prototype({url,width,height,title}:PreviewProps) {
+  const [data,setData] = useState<LoadedPrototype>()
+  const [failed,setFailed] = useState(false)
+  const [attempt,retry] = useState(0)
+  useEffect(()=>{
+    const controller = new AbortController()
+    async function read() {
+      try {
+        const [response, {InteractivePreview}] = await Promise.all([
+          fetch(url,{signal:controller.signal,redirect:'error'}), import('../isolation'),
+        ])
+        if (!response.ok) throw new Error('Preview unavailable')
+        const html = await response.text()
+        if (!controller.signal.aborted) setData({Preview:InteractivePreview, html})
+      } catch {
+        if (!controller.signal.aborted) setFailed(true)
+      }
+    }
+    void read()
+    return ()=>controller.abort()
+  },[url,attempt])
+  if (failed) return <LoadError onRetry={()=>{setFailed(false);retry(n=>n+1)}}/>
+  if (!data) return <div className="media-message" role="status">Loading preview…</div>
+  return <data.Preview html={data.html} width={width} height={height} title={title}/>
+})
 
 function LoadError({onRetry}: {onRetry:()=>void}) {
   return <div className="media-message" role="alert">
@@ -46,40 +73,19 @@ interface EvidenceProps extends PreviewProps {
 
 export function Evidence({asset,url,width,height,title,visible,expanded,open,onSize}: EvidenceProps) {
   const [failed,setFailed] = useState(false)
-  const [attempt,retry] = useState(0)
-  const [source,setSource] = useState<string>()
-  const html = asset.mime === 'text/html'
-  const svg = asset.mime === 'image/svg+xml'
-  useEffect(()=>{
-    if (!html && !svg) return
-    const controller = new AbortController()
-    async function read() {
-      try {
-        const response = await fetch(url,{signal:controller.signal})
-        if (!response.ok) throw new Error('Preview unavailable')
-        const text = await response.text()
-        if (!controller.signal.aborted) setSource(svg ? 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(text) : text)
-      } catch {
-        if (!controller.signal.aborted) setFailed(true)
-      }
-    }
-    void read()
-    return ()=>controller.abort()
-  },[url,html,svg,attempt])
   const video = useRef<HTMLVideoElement>(null)
   useEffect(()=>{
     if (!visible) video.current?.pause()
   },[visible])
-  if (failed) return <LoadError onRetry={()=>{setFailed(false);setSource(undefined);retry(n=>n+1)}}/>
-  if ((html || svg) && source===undefined) return <div className="media-message" role="status">Loading preview…</div>
-  if (html) return <Prototype html={source!} width={width} height={height} title={title}/>
+  if (failed) return <LoadError onRetry={()=>setFailed(false)}/>
+  if (asset.mime === 'text/html') return <Prototype url={url} width={width} height={height} title={title}/>
   if (asset.mime.startsWith('video/')) {
     return <video ref={video} aria-label={title} src={url} playsInline controls preload="metadata"
       onError={()=>setFailed(true)}
       onLoadedMetadata={({currentTarget})=>onSize({width:currentTarget.videoWidth,height:currentTarget.videoHeight})}/>
   }
   if (!asset.mime.startsWith('image/')) return <div className="media-message">Unsupported preview</div>
-  return <img alt={title} src={source ?? url} draggable={false}
+  return <img alt={title} src={url} draggable={false}
     onError={()=>setFailed(true)}
     onLoad={({currentTarget})=>onSize({width:currentTarget.naturalWidth,height:currentTarget.naturalHeight})}
     {...(!expanded && {

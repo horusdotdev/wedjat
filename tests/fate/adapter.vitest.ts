@@ -155,7 +155,7 @@ describe("evidence", () => {
         ...file,
         mime,
       });
-      expect(response.headers.get("content-disposition")).toBe("attachment");
+      expect(response.headers.get("content-disposition")).toContain("attachment");
       expect(response.headers.get("content-security-policy")).toContain(
         "sandbox; default-src 'none'",
       );
