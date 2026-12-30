@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { Authority, AuthorityError } from "../../src/core";
+import type { Asset, DraftRef, Feedback, PublishItem, Variant } from "../../src/contracts";
+
+let directory: string, owner: Authority, agent: string, human: string, asset: Asset;
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "wedjat-authority-"));
+  owner = new Authority(directory, { id: "ridge", title: "Ridge" });
+  agent = owner.issue({ author: "studio", roles: ["view", "coordinate", "publish", "admin"] });
+  human = owner.issue({ author: "lead", roles: ["view", "feedback", "decide"] });
+  asset = owner.putAsset(agent, new TextEncoder().encode("<p>Trail</p>"), "text/html");
+});
+afterEach(() => {
+  owner.close();
+  rmSync(directory, { force: true, recursive: true });
+});
+const option = (id: string): Variant => ({ id, title: id, artifacts: [asset] });
+function proposal(id: string): PublishItem {
+  return { id, title: id, kind: "proposal", variants: [option("original")] };
+}
+const publish = (...items: PublishItem[]) => owner.execute(agent, { op: "publish", items });
+const snapshot = (token = human) => owner.execute(token, { op: "snapshot" });
+const edit = (itemId: string, data: Feedback, version = 0, revision = 1, token = human) =>
+  owner.execute(token, { op: "saveDraft", draft: { itemId, version, revision, ...data } });
+const submit = (retryKey: string, entries: DraftRef[], token = human) =>
+  owner.execute(token, { op: "submit", entries, retryKey });
+const feed = (since = 0, limit = 100, token = agent) =>
+  owner.execute(token, { op: "feedback", since, limit });
+function error(fn: () => unknown, status: number) {
+  try {
+    fn();
+  } catch (e) {
+    expect(e).toBeInstanceOf(AuthorityError);
+    expect((e as AuthorityError).status).toBe(status);
+    return (e as AuthorityError).details;
+  }
+  throw new Error("Expected failure");
+}
+
+describe("partial delivery and recovery", () => {
+  test("25 of 202, lost response, restart, duplicate submit, independent acknowledgement", () => {
+    publish(...Array.from({ length: 202 }, (_, i) => proposal(String(i))));
+    const entries = Array.from({ length: 25 }, (_, i) =>
+      edit(String(i), { note: "Keep " + i, decision: "approve" }),
+    );
+    expect(snapshot(agent).drafts).toEqual([]);
+    expect(feed().submissions).toEqual([]);
+    const first = submit("lost", entries);
+    owner.close();
+    owner = new Authority(directory);
+    expect(submit("lost", entries)).toEqual(first);
+    expect(first.entries).toHaveLength(25);
+    expect(feed().submissions).toEqual([first]);
+    expect(snapshot().drafts.filter((row) => row.dirty)).toHaveLength(0);
+    expect(snapshot().items).toHaveLength(202);
+    expect(snapshot().drafts).toHaveLength(25);
+    error(() => submit("lost", entries.slice(1)), 409);
+    error(() => submit("another", entries), 409);
+    const update = edit("0", { note: "Updated" }, 1);
+    expect(submit("lost", entries)).toEqual(first);
+    expect(snapshot().drafts.find((row) => row.itemId === "0")).toEqual(update);
+    const second = submit("more", [update]);
+    expect(feed(first.cursor).submissions).toEqual([second]);
+    expect(feed(0, 1).cursor).toBe(first.cursor);
+    expect(feed(second.cursor).submissions).toHaveLength(0);
+    for (let i = 0; i < 2; i++) owner.execute(agent, { op: "ack", submissionId: first.id });
+    expect(snapshot().submissions[0].acknowledgedBy).toEqual(["studio"]);
+    expect(snapshot().submissions[1].acknowledgedBy).toEqual([]);
+  });
+
+  test("101 dark approvals, 101 light deferrals and two revised scopes", () => {
+    const items = Array.from({ length: 202 }, (_, i) => ({
+      ...proposal(String(i)),
+      scope: { theme: i < 101 ? "dark" : "light", locale: "en", state: "screen " + (i % 101) },
+    }));
+    publish(...items);
+    const refs = items.map((item, i) => edit(item.id, { decision: i < 101 ? "approve" : "defer" }));
+    submit("batch", refs);
+    const changed = [0, 101].map((i) => ({ ...items[i], title: "New heading", parent: 1 }));
+    publish(...changed);
+    owner.close();
+    owner = new Authority(directory);
+    const { items: latest, drafts } = snapshot();
+    const current = drafts.filter(
+      (row) => latest.find((item) => item.id === row.itemId)?.revision === row.revision,
+    );
+    expect(current.filter((d) => d.decision === "approve")).toHaveLength(100);
+    expect(current.filter((d) => d.decision === "defer")).toHaveLength(100);
+    expect(drafts).toHaveLength(202);
+    expect(snapshot().submissions[0].entries).toHaveLength(202);
+  });
+  test("a stale draft excludes only the affected item after explicit retry", () => {
+    const items = Array.from({ length: 6 }, (_, i) => proposal(String(i)));
+    publish(...items);
+    const entries = items.map(({ id }) => edit(id, { note: "first" }));
+    const current = edit("0", { note: "second" }, 1);
+    expect(error(() => edit("0", { note: "third" }, 1), 409)).toEqual({ current });
+    expect(error(() => submit("raced", entries), 409)).toMatchObject({
+      conflicts: [{ itemId: "0", revision: 1, version: 1 }],
+    });
+    expect(feed().submissions).toHaveLength(0);
+    expect(submit("clean", entries.slice(1)).entries).toHaveLength(5);
+    expect(snapshot().drafts.filter((d) => d.dirty)).toEqual([current]);
+  });
+  test("notes, decisions and one-shot requests have independent provenance", () => {
+    publish(proposal("a"));
+    const saved = edit("a", { note: "move label", request: { count: 2, text: "dense" } });
+    const first = submit("1", [saved]);
+    expect(first.entries[0].requestId).toBeTruthy();
+    expect(first.entries[0].decision).toBeUndefined();
+    expect(snapshot().drafts[0].request).toBeUndefined();
+    const second = submit("2", [edit("a", { decision: "approve", note: "move label" }, 1)]);
+    expect(second.entries[0]).toMatchObject({
+      decision: "approve",
+      changed: ["decision"],
+      previousSubmissionId: first.id,
+      noteOrigin: { version: 1, revision: 1 },
+    });
+    expect(second.entries[0].requestId).toBeUndefined();
+    const third = submit("3", [edit("a", { decision: "approve" }, 2)]);
+    expect(third.entries[0].changed).toEqual(["note"]);
+    expect(third.entries[0].note).toBeUndefined();
+    expect(edit("a", { decision: "approve" }, 3).dirty).toBe(false);
+    expect(edit("a", {}, 4).dirty).toBe(true);
+  });
+});
+
+describe("stable targets", () => {
+  test("new revisions never redirect drafts and stale publishing rolls back atomically", () => {
+    const original = proposal("a");
+    publish(original);
+    const older = edit("a", { note: "prior" });
+    publish({ ...original, parent: 1, question: "New question" });
+    const newer = edit("a", { decision: "approve" }, 0, 2);
+    submit("1", [older]);
+    expect(snapshot().drafts).toContainEqual(newer);
+    expect(feed().submissions[0].entries[0].revision).toBe(1);
+    expect(
+      owner.execute(human, { op: "history", itemId: "a" }).map((item) => item.revision),
+    ).toEqual([2, 1]);
+    error(() => publish(proposal("b"), { ...original, parent: 1 }), 409);
+    expect(snapshot().items).toHaveLength(1);
+    error(() => publish({ ...original, parent: 2, scope: { theme: "dark" } }), 400);
+    expect(publish({ ...original, parent: 2 }).items[0].revision).toBe(2);
+  });
+  test("sibling variants from different producers, invalid choices and explicit combinations", () => {
+    const input: PublishItem = {
+      ...proposal("a"),
+      kind: "concept",
+      variants: [option("01"), { id: "02", title: "02", status: "pending", artifacts: [] }],
+    };
+    publish(input);
+    error(() => edit("a", { decision: "choose", choices: ["02"] }), 400);
+    error(() => edit("a", { decision: "approve" }), 400);
+    const child = owner.issue({ author: "peer", roles: ["view", "publish"] });
+    const update = (v: string) =>
+      owner.execute(child, {
+        op: "publish",
+        items: [{ ...input, parent: 1, variants: [option(v)] }],
+      });
+    error(() => update("01"), 403);
+    expect(update("02").items[0].variants.map((v) => v.producer)).toEqual(["studio", "peer"]);
+    const draft = edit("a", { decision: "choose", choices: ["02", "01"], note: "Use both" }, 0, 2);
+    submit("two", [draft]);
+    expect(feed(0, 1, child).submissions[0].entries[0].choices).toEqual(["02", "01"]);
+  });
+});
+
+describe("credentials and assets", () => {
+  test("authors, limited grants and producer roles stay separate", () => {
+    publish(proposal("a"), proposal("b"));
+    const scoped = owner.issue({ author: "visitor", roles: ["view", "feedback"], itemIds: ["b"] });
+    const reader = owner.issue({ author: "lead", roles: ["view"] });
+    const cursor = owner.cursor(agent);
+    const a = edit("a", { decision: "approve" });
+    edit("b", { decision: "discard" });
+    expect(owner.cursor(agent)).toBe(cursor);
+    expect(snapshot(scoped).items.map((i) => i.id)).toEqual(["b"]);
+    expect(snapshot(scoped).drafts).toEqual([]);
+    expect(snapshot(reader).drafts).toEqual([]);
+    error(() => edit("b", { decision: "approve" }, 0, 1, scoped), 403);
+    error(() => edit("a", { note: "no" }, 0, 1, scoped), 403);
+    error(() => edit("a", { decision: "approve" }, 0, 1, agent), 403);
+    error(() => submit("theft", [a], agent), 403);
+    error(() => owner.execute(scoped, { op: "history", itemId: "a" }), 403);
+    error(() => owner.execute(human, { op: "publish", items: [proposal("x")] }), 403);
+    const b = edit("b", { note: "hello" }, 0, 1, scoped);
+    submit("same", [a]);
+    submit("same", [b], scoped);
+    expect(snapshot(scoped).submissions[0].author).toBe("visitor");
+    expect(snapshot().submissions).toHaveLength(1);
+    expect(feed().submissions).toHaveLength(2);
+    expect(snapshot(reader).submissions).toHaveLength(0);
+    const revoked = owner.issue({ author: "old", roles: ["view"], expiresAt: 1 });
+    error(() => snapshot(revoked), 401);
+    owner.revoke(human);
+    error(() => snapshot(human), 401);
+    error(() => owner.cursor(human), 401);
+    error(() => owner.asset(human, asset.id), 401);
+  });
+  test("staging is private, file and memory deduplicate and inaccessible refs cannot publish", () => {
+    const file = join(directory, "sample.html");
+    writeFileSync(file, "<p>Trail</p>");
+    expect(owner.putAssetFile(agent, file, "text/html")).toEqual(asset);
+    error(() => owner.putAsset(agent, new Uint8Array([0]), "text/plain"), 400);
+    error(() => owner.putAssetFile(human, file, "text/html"), 403);
+    error(() => owner.asset(human, asset.id), 404);
+    error(() => owner.asset(agent, "../review.sqlite"), 404);
+    const fake = { ...asset, size: 3 };
+    error(
+      () => publish({ ...proposal("a"), variants: [{ ...option("01"), artifacts: [fake] }] }),
+      400,
+    );
+    expect(snapshot().items).toEqual([]);
+    publish(proposal("a"));
+    const stored = owner.asset(human, asset.id);
+    expect(existsSync(stored.path)).toBe(true);
+    expect(readFileSync(stored.path, "utf8")).toBe("<p>Trail</p>");
+    const scoped = owner.issue({ author: "visitor", roles: ["view"], itemIds: ["b"] });
+    error(() => owner.asset(scoped, asset.id), 404);
+  });
+  test("refuses a database written by a future version", () => {
+    const other = join(directory, "future");
+    new Authority(other, { id: "r", title: "future" }).close();
+    const raw = new Database(join(other, "review.sqlite"));
+    raw.exec("PRAGMA user_version=999");
+    raw.close();
+    error(() => new Authority(other), 409);
+  });
+});
