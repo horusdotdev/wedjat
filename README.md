@@ -6,6 +6,19 @@ Wedjat lets an agent publish a visual review and a person decide what should cha
 
 One executable contains the reviewer web app, local server and JavaScript runner. Each review has one writable owner, its own SQLite database and a private collection of artifacts. The owner stays available after an agent's script exits. A host such as T3 Code can forward its loopback port to the reviewer. Agents need no MCP configuration.
 
+## Use the private release
+
+[Wedjat v0.1.0](https://github.com/horusdotdev/wedjat/releases/tag/v0.1.0) is available for **macOS arm64** and **Linux x64**. The [Wedjat skill](skills/wedjat/SKILL.md) downloads, verifies and caches the pinned executable. A cache miss requires GitHub CLI access to the private repository. See [skill installation and integrations](skills/wedjat/references/integrations.md) for product concepts, usability reviews, first-use tests and project personas.
+
+From the repository root, run the following in a private shell. Keep the same shell for the example below.
+
+```sh
+WEDJAT="$(sh skills/wedjat/scripts/bootstrap.sh 0.1.0)" || exit 1
+"$WEDJAT" --version
+```
+
+See [installation and verification](docs/release.md#install-a-pinned-release) for offline reuse and checksum pinning.
+
 ## Build from source
 
 Use a macOS or Linux development environment with Bun 1.5, Vite+ and pnpm 11. The workspace pins the package manager and dependencies. From the repository root, run
@@ -18,15 +31,16 @@ dist/wedjat docs
 dist/wedjat types
 ```
 
-The build produces a native `dist/wedjat` executable with the browser assets and code mode declarations embedded. A recipient with a matching binary can run it without a separate JavaScript runtime or source checkout. For an available private release, the [Wedjat skill](skills/wedjat/SKILL.md) locates and verifies a pinned download. A cache miss requires authenticated GitHub CLI access. Check the [release manifest and verification process](docs/release.md) for target availability.
+The build produces a native `dist/wedjat` executable with the browser assets and code mode declarations embedded. A recipient with a matching binary can run it without a separate JavaScript runtime or source checkout.
 
 ## Try a review
 
 Run the following in a private terminal. The example uses two fictional screenshots from this repository. It prints a review ID and loopback origin, and saves the private invitation separately.
 
 ```sh
+WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
 export INVITE_DIR="$(mktemp -d)"
-dist/wedjat run <<'JS'
+"$WEDJAT" run <<'JS'
 const { writeFile } = await import("node:fs/promises")
 const review = await wedjat.create({ title: "Sharing a ticket" })
 await review.publish({
@@ -47,13 +61,13 @@ Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Choose a
 
 ```sh
 export REVIEW_ID='replace-with-the-returned-id'
-dist/wedjat run examples/feedback.js
+"$WEDJAT" run examples/feedback.js
 ```
 
 To stop the demo and invalidate its link, run
 
 ```sh
-dist/wedjat run <<'JS'
+"$WEDJAT" run <<'JS'
 const { readFile, unlink } = await import("node:fs/promises")
 const review = await wedjat.open(process.env.REVIEW_ID)
 const file = process.env.INVITE_DIR + "/link.txt"
