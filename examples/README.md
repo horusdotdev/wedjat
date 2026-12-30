@@ -16,11 +16,41 @@ WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
 "$WEDJAT" run examples/project-personas.js
 ```
 
-The concepts compare two labels. The audit asks whether to address an issue. The first-use debrief illustrates how to report a prediction without claiming completion. The persona example asks two independent questions and explains one tentative suggestion.
+The concepts compare two labels. The audit asks whether to address an issue. The first-use debrief illustrates how to report a prediction without claiming completion. The persona example asks two independent questions. In the first scenario, Wedjat highlights the suggested option. Open the separate suggestion button to read the rationale.
+
+## Try an interactive prototype
+
+Use v0.1.1 for this [publisher](interactive.js) and its [self-contained prototype](assets/profile.html). Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
+
+```sh
+WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
+"$WEDJAT" run examples/interactive.js
+export REVIEW_ID='replace-with-the-prototype-id'
+INVITE_DIR="$(mktemp -d)" || exit 1
+export INVITE_DIR
+REVIEWER_ORIGIN=local REVIEWER_AUTHOR=demo REVIEWER_ACCESS=view \
+  "$WEDJAT" run skills/wedjat/scripts/reviewer-link.js > "$INVITE_DIR/link.json"
+```
+
+Open the URL from `$INVITE_DIR/link.json` privately, omitting the surrounding quotes. In **Profile**, edit the fictional display name. Choose **Trip** in Wedjat and check the new name beside “(you)”. Switch the prototype to dark mode and return to **Profile**. The same input should still contain the edit.
+
+The HTML contains only product UI. Each `wedjat-screen` meta tag adds a screen, with the first as the default. The `wedjat-theme` tag declares light and dark support. Wedjat supplies the selector and theme controls. The script reads `window.wedjat` at startup and listens for `wedjatchange` to show the matching section without replacing the input. See the [authoring guide](../skills/wedjat/references/workflows.md#product-concepts).
+
+Revoke the invitation and stop the demo when finished.
+
+```sh
+"$WEDJAT" run <<'JS'
+const review = await wedjat.open(process.env.REVIEW_ID)
+const file = Bun.file(process.env.INVITE_DIR + "/link.json")
+await review.revoke(await file.json())
+await file.delete()
+await review.stop()
+JS
+```
 
 ## Collect a decision and show the change
 
-For local testing in a private terminal, use the audit's returned ID as `REVIEW_ID`. Give only the designated decision maker access to the invitation file. The origin alone grants no access. Agents sharing a review should follow [private handoff](../skills/wedjat/references/operations.md#private-handoff). In [T3 Code](../skills/wedjat/references/operations.md#t3-code), send the live link directly in the reviewer's private thread.
+For local testing in a private terminal, use the audit's returned ID as `REVIEW_ID`. Give only the designated decision maker access to the invitation file. The origin alone grants no access. Agents sharing a review should follow [private handoff](../skills/wedjat/references/operations.md#private-handoff). In [T3 Code](../skills/wedjat/references/operations.md#t3-code), issue feedback or decision links through the reviewer-link helper to start watching for submissions automatically. Send the live link directly in the reviewer's private thread.
 
 ```sh
 export REVIEW_ID='replace-with-the-audit-id'
@@ -35,7 +65,9 @@ await writeFile(process.env.INVITE_DIR + "/link.txt", invite, { mode: 0o600, fla
 JS
 ```
 
-Open the URL from `$INVITE_DIR/link.txt` privately. Send feedback on the finding. Read a summary without printing notes or acknowledging work. Set `SINCE` to a previously processed page cursor to continue later.
+Open the URL from `$INVITE_DIR/link.txt` privately. **Send feedback** sends every ready draft in one tap. To send only some drafts, press and hold or right-click **Send feedback**, or use **Choose feedback to send**. Uncheck anything you want to keep private and confirm.
+
+Read a summary without printing notes or acknowledging work. Set `SINCE` to a previously processed page cursor to continue later.
 
 ```sh
 "$WEDJAT" run examples/feedback.js

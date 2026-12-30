@@ -7,12 +7,14 @@ pnpm run build
 pnpm run test:e2e
 ```
 
-To isolate a failure, use a test file or a title filter. The following commands cover transport, a single delivery, partial selection, restart recovery and two producers.
+To isolate a failure, use a test file or a title filter. The following commands cover transport, delivery, draft selection, prototype controls, restart recovery and two producers.
 
 ```sh
 pnpm run test:e2e transport.e2e.ts
 pnpm run test:e2e -g 'partial review survives'
 pnpm run test:e2e -g 'send one selected draft'
+pnpm run test:e2e -g 'holding Send'
+pnpm run test:e2e preview-controls.e2e.ts
 pnpm run test:e2e interruption.e2e.ts
 pnpm run test:e2e peer.e2e.ts
 ```
@@ -21,10 +23,17 @@ pnpm run test:e2e peer.e2e.ts
 
 The tests use the compiled runner and actual reviewer HTTP listener. The proxy can drop traffic, but it never supplies a successful response on behalf of the owner. A delivery check looks at both the browser receipt and what a new producer process reads.
 
-- **One draft** is selected when the reviewer opens the confirmation sheet.
-- **Multiple drafts** start with no selection. The reviewer can select a single draft or choose **Select all**. The partial-selection test sends one of two drafts, reloads the other and verifies its separate delivery from the first receipt's cursor.
+- **Send feedback** in v0.1.1 sends all ready drafts in one tap. The touch test edits the note immediately before tapping and verifies that the producer receives the final edit.
+- **Choose feedback to send**, a press and hold, or a right-click on **Send feedback** opens the picker without sending. All ready drafts start checked. The partial-selection test clears the selection, selects all, unchecks one of two drafts and sends the other. It reloads the private draft and verifies its separate delivery from the first receipt's cursor.
+- **Suggested options** are highlighted in the comparison. A separate button opens the rationale. Reading it must leave the decision unchanged and create no draft.
 - **Lost receipt** means the owner committed the submission but the browser did not get its body. The retry must return the same receipt and leave exactly one submission.
 - **Storage denied** means both `localStorage` and `sessionStorage` throw. The HTTP session cookie remains available. The restart test keeps the original tab and forwarded origin open.
+
+**Historical behavior in v0.1.0.** Every send opened a confirmation sheet. A single draft started selected. Multiple drafts started unchecked and required an explicit selection or **Select all**. Use these expectations only when reproducing an older run.
+
+## Check prototype controls
+
+Run the [interactive example](../examples/README.md#try-an-interactive-prototype) with the candidate executable. Expect **Profile** first. Edit the display name, choose **Trip**, switch themes, then return to **Profile**. Verify that the trip showed the new name and the input retained it. The screen selector and theme controls belong to Wedjat. The prototype should contain only the product UI.
 
 ## What runs
 
@@ -36,6 +45,7 @@ The tests use the compiled runner and actual reviewer HTTP listener. The proxy c
 - [Owner interruption](../tests/e2e/interruption.e2e.ts) stops the owner with storage denied, verifies the pending note in a downloaded export, then requires the original tab to save after resume. A second restart and a fresh browser opening the invitation verify persistence. Exporting and pasting the note manually cannot satisfy this check.
 - [Peer delivery](../tests/e2e/peer.e2e.ts) runs two scoped producers in separate temporary homes with `WEDJAT_PEER_LOOPBACK=1`. Each accepting script exits before the owner processes its answer. The reviewer interacts with a directory containing HTML, CSS, JS and a PNG. A variant request reaches only its intended producer. The test verifies acknowledgement, revocation and a byte-for-byte still download.
 - [Evidence](../tests/e2e/evidence.e2e.ts) exercises generated stills and WebM, storyboard frames, interactive state, flow choices, pending and failed previews, variant requests and linked findings. Chromium viewport changes simulate small screens, reduced keyboard space, rotation and larger layouts.
+- [Prototype controls](../tests/e2e/preview-controls.e2e.ts) checks that two alternatives follow the same screen and theme selections while preserving independent input values. It switches between comparison and actual size, changes the reviewer theme separately and checks that the note survives.
 - [Layout](../tests/e2e/layout.e2e.ts) checks emulated touch, light and dark themes, keyboard focus, unavailable request targets and live edits that could invalidate an open dialog.
 
 ## Scope and privacy

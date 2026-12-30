@@ -4,11 +4,25 @@ Publish only the evidence needed for a human decision. Keep source materials, pe
 
 ## Product concepts
 
-For a Wedjat review, lead the private reply with the [live invitation](operations.md#private-handoff). This takes priority over the product-concepts instruction to embed the kit and link the HTML source. Put the evidence and decision prompts in Wedjat. Keep deliverables in a durable private folder and share separate HTML only on request. Stop temporary development servers once the published evidence works independently. Leave the Wedjat owner running.
+**Publish only the product screen.** Remove any mock preview toolbar, screen picker or theme switch from the prototype before publishing. Wedjat supplies these controls outside the product UI. Apply this rule to every direction, including exports adapted from a standalone concept kit.
 
-Use `kind: "concept"` for competing directions and `"proposal"` for a single proposed result. A new screen can stand alone. For a flow, give each screen its own question and reuse direction IDs so a reviewer can mix choices. Include comparable resting states and the relevant transitions. A storyboard can be one image, a sequence of stills or a recording. Use PNG or JPEG for standalone stills. An uploaded SVG may be served as a download and fail to preview. For an interactive, pass a dedicated static export directory with `index.html` and relative local resources. Keep source trees, credentials and unrelated files out of that directory. Check interaction through the actual route before relying on it. Provide passive evidence if the prototype cannot run in isolation.
+Use `kind: "concept"` for competing directions and `"proposal"` for a single proposed result. Give each independently decidable screen its own question and reuse direction IDs across a flow so a reviewer can mix choices. If several screens illustrate one decision, keep them together in the same interactive artifact. Match starting states and transitions across directions.
 
-Keep unknowns and feasibility limits visible. Record rationale with `suggestion` only when warranted, using variant IDs in `choices`. Preserve the original decision if the reviewer asks for more options.
+For an interactive prototype, declare one `wedjat-screen` meta tag per screen in the HTML head. Use a stable ID in `content` and a reviewer-facing name in `data-label`. Reuse screen IDs across alternatives so the reviewer can switch them together. The first screen is the default. Declare both themes only if the prototype supports both.
+
+```html
+<meta name="wedjat-screen" content="profile" data-label="Profile" />
+<meta name="wedjat-screen" content="trip" data-label="Trip" />
+<meta name="wedjat-theme" content="light dark" />
+```
+
+- Before guest scripts run, read `window.wedjat` for `{ screen, theme }`. CSS can target `[data-screen="profile"]` and `[data-theme="dark"]` on the root element. The same values are available as `document.documentElement.dataset.screen` and `document.documentElement.dataset.theme`. For color scheme detection use `matchMedia('(prefers-color-scheme: dark)').matches`.
+- On updates, Wedjat dispatches a `wedjatchange` CustomEvent on `window` with `detail: { screen, theme }`. Show or hide existing sections. Preserve draft input and interaction state across screen and theme changes. Test by typing, switching away and returning through the actual reviewer route.
+- Publish a self-contained HTML file or a dedicated static export directory with `index.html` and relative local resources. Keep source trees, credentials and unrelated files out of the export. If the prototype cannot run in isolation, supply PNG or JPEG stills, a storyboard or a recording. An uploaded SVG may be served as a download and fail to preview.
+
+Keep unknowns and feasibility limits visible. When warranted, supply variant IDs in `suggestion.choices` and explain the recommendation in `suggestion.reason`. Wedjat highlights the suggested options and shows the rationale through a separate button. Preserve the original decision if the reviewer asks for more options.
+
+Lead the private reply with the [live invitation](operations.md#private-handoff). In T3 Code, the reviewer-link helper [automatically watches for submissions](operations.md#t3-feedback-notifications) on feedback and decision links. This handoff takes priority over the product-concepts instruction to embed the kit and link the HTML source. Put the evidence and questions in Wedjat. Keep deliverables in a durable private folder and share separate HTML only on request. Stop temporary development servers once the published evidence works independently. Leave the Wedjat owner running.
 
 ## Usability review
 

@@ -8,7 +8,7 @@ python3 examples/install-skills.py install "$SKILLS" --integrate all --dry-run
 python3 examples/install-skills.py install "$SKILLS" --integrate all
 ```
 
-Omit `--integrate all` for the shared skill alone. Replace `all` with space-separated names such as `product-concepts first-use-testing` to select a subset. Each selected skill must already have its own regular `SKILL.md` file with matching frontmatter. The shared copy includes the bootstrap script, which downloads the pinned executable on first use. The installer itself runs offline.
+Omit `--integrate all` for the shared skill alone. Replace `all` with space-separated names such as `product-concepts first-use-testing` to select a subset. Each selected skill must already have its own regular `SKILL.md` file with matching frontmatter. The installer runs offline. On first use, the bootstrap needs access to the pinned private release (v0.1.1) or its verified cache.
 
 The installer appends each selected paragraph below in a marked section. Existing outputs and workflows remain available when Wedjat is unavailable or the user wants only the original output. Reload the host's skills to discover the new copy. Running the same installation again leaves it unchanged.
 
@@ -25,7 +25,7 @@ To check the workflow without writing to the original skills, run `python3 examp
 
 ## product-concepts
 
-> When a shared visual decision is requested and `wedjat` is available, publish the visual kit by screen and scope. Reuse direction IDs across the flow. For this review, the live link takes priority over rule 5’s inline presentation and HTML link. Lead the private reply with a tappable Wedjat invitation and put the decision prompts in the review. Save the deliverables privately and share separate HTML only on request. Stop temporary dev servers and leave Wedjat running. Record submitted choices and outstanding requests separately. Implementation requires a separate instruction.
+> When a shared visual decision is requested and `wedjat` is available, read the product concepts section of the Wedjat skill’s `references/workflows.md` before authoring. Publish by screen and scope. Reuse direction IDs across the flow. Show only the product UI. Never embed a preview toolbar, screen picker or theme switch. Declare screens and themes with `wedjat-screen` and `wedjat-theme` metadata so Wedjat supplies the controls. Preserve draft input when switching screens. The live link takes priority over rule 5’s inline presentation and HTML link. Lead the private reply with a tappable Wedjat invitation and put the decision prompts in the review. In T3 Code, use the reviewer-link helper to watch automatically for submissions. Save deliverables privately and share separate HTML only on request. Stop temporary dev servers and leave Wedjat running. Record submitted choices and outstanding requests separately. Implementation requires a separate instruction.
 
 ## usability-review
 

@@ -48,9 +48,9 @@ The server entry `src/isolation/server.ts` exports three helpers.
 
 - `packageInteractiveDirectory(root: string, entry = "index.html"): Promise<string>` runs locally at publication. Pass a dedicated immutable export directory. Publish the returned UTF-8 bytes as one `text/html` artifact. The packager bundles inline and external module scripts with static relative imports and reexports from `.js` and `.mjs` files. Every dependency passes the same path, link, format and size checks as a classic script.
 - `packageInteractiveHTML(html: string): Promise<string>` prepares single-file HTML, including inline module exports. These files have no access to neighboring files. HTML without module scripts passes through unchanged. The local producer uses both packagers automatically.
-- `rawArtifactHeaders(contentType: string): Headers` serves raster images and supported recordings inline. HTML, SVG and unknown types download as binary attachments. Check the current grant and artifact scope before any read, including HEAD and range requests. Add byte ranges and lengths to the returned headers. The existing Fate adapter at 94b45e1 implements its own equivalent HTML download protections and preserves the SVG MIME type on SVG attachments.
+- `rawArtifactHeaders(contentType: string): Headers` serves raster images and supported recordings inline. HTML, SVG and unknown types download as binary attachments. Check the current grant and artifact scope before any read, including HEAD and range requests. Add byte ranges and lengths to the returned headers. The Fate adapter uses these headers for standalone SVG downloads, which it serves as `application/octet-stream`.
 
-The runtime dependencies alongside React are `linkedom@0.18.15`, `parse5@8.1.1`, `postcss@8.5.35` `postcss-value-parser@4.2.0`, `es-module-lexer@2.3.2` and `sucrase@3.35.1`. The two JavaScript tools run only during publication, without loading project configuration, plugins or executing guest code. Keep LinkeDOM pinned. The Vite raw import uses its standalone worker bundle with its trailing ESM export removed for a classic blob worker. Recheck the bundle format and all three engines on upgrade. The isolation chunk loads on demand.
+The runtime dependencies alongside React are `linkedom@0.18.15`, `parse5@8.1.1`, `postcss@8.5.35`, `postcss-value-parser@4.2.0`, `es-module-lexer@2.3.2` and `sucrase@3.35.1`. The two JavaScript tools run only during publication, without loading project configuration, plugins or executing guest code. Keep LinkeDOM pinned. The Vite raw import uses its standalone worker bundle with its trailing ESM export removed for a classic blob worker. Recheck the bundle format and all three engines on upgrade. The isolation chunk loads on demand.
 
 ## Boundary and supported prototypes
 
@@ -78,6 +78,8 @@ pnpm run build
 WEDJAT_COMPILED=1 pnpm exec playwright test -c tests/isolation/playwright.config.ts
 pnpm run test:forward
 ```
+
+A separate local check ran the original Trizum avatar generator (`blob-engine.mjs`) and editor (`app.js`) in a synthetic HTML shell. Chromium, Firefox and WebKit each rendered eight SVG gradients, enabled Undo after Remix, and returned to the editor from Stats. The shell used placeholder screens, so this check did not cover the full Trizum layout or navigation.
 
 Historical Phase 0 results on TrizumBook Pro, macOS 26.2 arm64, Bun 1.5.0, Node 26.15.1, pnpm 11.1.2, Vite+ 1.11.1, React 19.3.1, Vitest 5.1.2 and Playwright 1.66.1. Engines were Chromium 161.0.8219.4, Firefox 162.0.1 and WebKit 27.2.
 

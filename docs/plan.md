@@ -2,7 +2,7 @@
 
 [Technical design](design.md) · [Glossary](../CONTEXT.md) · [Development checks](../README.md#development-checks)
 
-[Wedjat v0.1.0](https://github.com/horusdotdev/wedjat/releases/tag/v0.1.0) is available from the private repository for macOS arm64 and Linux x64. A fresh agent reviewed Wedjat itself. Two linked machines exchanged evidence, and a browser on a second machine recovered a private draft over a test forward.
+The [v0.1.1 release checklist](#5-ship-to-agents) tracks the next private release. Sections 0–4 record earlier builds through v0.1.0. A fresh agent reviewed Wedjat itself. Two linked machines exchanged evidence, and a browser on a second machine recovered a private draft over a test forward.
 
 ## 0. Validate assumptions
 
@@ -34,7 +34,7 @@ The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switch
 
 ## 3. Cover the full review experience
 
-**First-use review completed.** A [fresh reviewer](../tests/self-review/README.md) compared three Wedjat screenshots, submitted one choice with a note, then requested two alternatives for just the dark desktop workspace. Two receipts arrived. The light desktop workspace and all three phone items remained untouched. The report records friction with image size, draft selection, request labeling and progress after sending.
+**First-use review completed on the earlier interface.** A [fresh reviewer](../tests/self-review/README.md) compared three Wedjat screenshots, submitted one choice with a note, then requested two alternatives for just the dark desktop workspace. Two receipts arrived. The light desktop workspace and all three phone items remained untouched. The report records friction with image size, draft selection, request labeling and progress after sending. It describes the old confirmation sheet that opened on every send.
 
 [Evidence journeys](../tests/e2e/evidence.e2e.ts) exercise stills, storyboards, video, interactive state while typing, flow choices, pending and failed variants, linked fixes and independent decisions. [Layout checks](../tests/e2e/layout.e2e.ts) exercise touch, keyboard focus, light and dark themes and stale dialogs.
 
@@ -49,6 +49,15 @@ The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switch
 [Transport checks](peer.md#production-checks) cover interrupted transfers, replay and expiry, revocation, restart and a blocked direct route. The [compiled browser journey](../tests/e2e/peer.e2e.ts) uses two loopback producers to check targeted feedback. The remote runs used direct WebRTC. An internet relay remains unverified. Follow the [private pairing procedure](remote.md).
 
 ## 5. Ship to agents
+
+### v0.1.1 private release checklist
+
+- Run the [compiled journeys](e2e.md) on the candidate. Verify one tap sends all ready drafts, each selection gesture opens the picker without sending, and unchecked drafts remain private. Check that the actual suggested options are highlighted and opening the rationale makes no decision.
+- Publish the [interactive example](../examples/README.md#try-an-interactive-prototype). Change screens and themes using Wedjat's controls and verify the edited display name survives. Check for duplicate preview controls inside the product.
+- In a private T3 test thread, use the [reviewer-link helper](../skills/wedjat/references/operations.md#t3-feedback-notifications) for a feedback invitation. Verify automatic notification of a submission, read it from the coordinator's cursor and acknowledge it separately. Confirm view-only invitations skip watcher setup.
+- Follow the [release procedure](release.md) on macOS arm64 and Linux x64. Verify the candidate binaries, receipts, checksums and tag before private publication. After upload, check the published assets and repeat the pinned installation, restart and offline reuse checks on both targets.
+
+### Historical results for v0.1.0
 
 **Private release published.** [v0.1.0](https://github.com/horusdotdev/wedjat/releases/tag/v0.1.0) points to [`178cbf8`](https://github.com/horusdotdev/wedjat/commit/178cbf8816bc97692c7a44c1ca048085513a783a). Both macOS arm64 and Linux x64 passed the native executable header check and the restart test with an empty `PATH`. SHA-256 verification covered all four uploaded assets, including both executables, `manifest.json` and `SHA256SUMS`.
 
@@ -68,6 +77,6 @@ The initial install and cached reuse each used a fresh `WEDJAT_HOME`. In both ru
 
 ## Evidence for completion
 
-The final macOS run passed 59 Vitest tests, 23 Bun tests, 6 media tests, 18 isolation tests and 21 browser end-to-end tests. A separate [performance sample](../tests/e2e/performance.e2e.ts) recorded input and scroll timing in an emulated phone viewport.
+The v0.1.0 macOS run passed 59 Vitest tests, 23 Bun tests, 6 media tests, 18 isolation tests and 21 browser end-to-end tests. A separate [performance sample](../tests/e2e/performance.e2e.ts) recorded input and scroll timing in an emulated phone viewport.
 
 Use the [development commands](../README.md#development-checks) and [browser test guide](e2e.md). Record the exact build, host, review route and observed result for each outstanding check. Keep invitations, private captures, reviews and credentials outside the repository.

@@ -2,18 +2,18 @@
 
 # Wedjat
 
-Wedjat lets an agent publish a visual review and a person decide what should change. Compare alternatives side by side, try an interactive concept, or review a single proposed screen or usability finding. Send a few decisions now and keep the remaining notes private until they are ready.
+Wedjat lets an agent publish a visual review and a person decide what should change. Compare alternatives side by side, try an interactive concept, or review a single proposed screen or usability finding. Send all ready drafts in one tap or choose which ones to share.
 
 One executable contains the reviewer web app, local server and JavaScript runner. Each review has one writable owner, its own SQLite database and a private collection of artifacts. The owner stays available after an agent's script exits. A host such as T3 Code can forward its loopback port to the reviewer. Agents need no MCP configuration.
 
 ## Use the private release
 
-[Wedjat v0.1.0](https://github.com/horusdotdev/wedjat/releases/tag/v0.1.0) is available for **macOS arm64** and **Linux x64**. The [Wedjat skill](skills/wedjat/SKILL.md) downloads, verifies and caches the pinned executable. A cache miss requires GitHub CLI access to the private repository. See [skill installation and integrations](skills/wedjat/references/integrations.md) for product concepts, usability reviews, first-use tests and project personas.
+Wedjat v0.1.1 targets **macOS arm64** and **Linux x64**. Check the [private releases](https://github.com/horusdotdev/wedjat/releases) for published builds. The [Wedjat skill](skills/wedjat/SKILL.md) downloads, verifies and caches the pinned executable. A cache miss requires GitHub CLI access to the private repository. See [skill installation and integrations](skills/wedjat/references/integrations.md) for product concepts, usability reviews, first-use tests and project personas.
 
-From the repository root, run the following in a private shell. Keep the same shell for the example below.
+Once the release includes your platform, run the following from the repository root in a private shell. Keep the same shell for the example below. Before publication, [build from source](#build-from-source).
 
 ```sh
-WEDJAT="$(sh skills/wedjat/scripts/bootstrap.sh 0.1.0)" || exit 1
+WEDJAT="$(sh skills/wedjat/scripts/bootstrap.sh 0.1.1)" || exit 1
 "$WEDJAT" --version
 ```
 
@@ -35,7 +35,7 @@ The build produces a native `dist/wedjat` executable with the browser assets and
 
 ## Try a review
 
-For local testing in a private terminal, this demo publishes two fictional screenshots and saves the invitation to a file. Agents sharing a review should follow [private handoff](skills/wedjat/references/operations.md#private-handoff). In [T3 Code](skills/wedjat/references/operations.md#t3-code), send the intended reviewer a tappable live link in their private thread.
+For local testing in a private terminal, this demo publishes two fictional screenshots and saves the invitation to a file. Agents sharing a review should follow [private handoff](skills/wedjat/references/operations.md#private-handoff). In [T3 Code](skills/wedjat/references/operations.md#t3-code), the reviewer-link helper [automatically watches for submissions](skills/wedjat/references/operations.md#t3-feedback-notifications) on feedback and decision links. Send the intended reviewer a tappable live link in their private thread.
 
 ```sh
 WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
@@ -47,6 +47,7 @@ await review.publish({
   id: "share-phone", kind: "concept", title: "Send a companion their ticket",
   question: "Which label makes the action clearer?",
   scope: { width: 375, height: 500, locale: "en" },
+  suggestion: { choices: ["ticket"], reason: "The label names the document the companion receives." },
   variants: [
     { id: "trip", title: "Trip first", artifacts: ["examples/assets/trip.png"] },
     { id: "ticket", title: "Ticket first", artifacts: ["examples/assets/ticket.png"] }
@@ -57,7 +58,11 @@ return { id: review.id, origin: review.origin }
 JS
 ```
 
-Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Choose a direction and press **Send feedback**. Use the returned ID below to read a summary of submitted work. The original process can already have exited.
+Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Wedjat highlights the suggested option. Use the separate suggestion button to read the rationale, then make your own choice.
+
+**Send feedback** sends all ready drafts across the review in one tap. To send a subset, press and hold or right-click **Send feedback**, or use **Choose feedback to send** beside it. Uncheck the drafts you want to keep private, then confirm.
+
+Use the returned ID below to read a summary of submitted work. The original process can already have exited.
 
 ```sh
 export REVIEW_ID='replace-with-the-returned-id'
@@ -78,6 +83,18 @@ JS
 ```
 
 The review remains on disk. Resume it with `await wedjat.resume(id)`. The [worked examples](examples/README.md) cover findings, linked fixes, first-use tests, personas, delivery acknowledgements and remote producers.
+
+## Author an interactive screen
+
+Show only the product UI in the prototype. Leave preview toolbars, screen selectors and theme switches to Wedjat. Declare the available screens and themes in the HTML head. The first screen is the default.
+
+```html
+<meta name="wedjat-screen" content="profile" data-label="Profile" />
+<meta name="wedjat-screen" content="trip" data-label="Trip" />
+<meta name="wedjat-theme" content="light dark" />
+```
+
+Before scripts run, Wedjat sets `window.wedjat` to `{ screen, theme }` and exposes both values on `document.documentElement.dataset`. Use CSS selectors such as `[data-theme="dark"]` or read `matchMedia('(prefers-color-scheme: dark)').matches`. On changes, listen for `wedjatchange` on `window` and read `event.detail.screen` and `event.detail.theme`. Keep inputs mounted so the reviewer's work survives screen changes. Try the [two-screen example](examples/README.md#try-an-interactive-prototype).
 
 ## Operating boundaries
 
