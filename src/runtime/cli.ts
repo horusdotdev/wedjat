@@ -1,0 +1,73 @@
+import { version } from "../../package.json";
+import { wedjat } from "./client";
+import { serve } from "./owner";
+import { runScript } from "./script";
+const usage = `Wedjat ${version}
+  wedjat run [script.js]  Execute trusted local JavaScript, or read stdin
+  wedjat serve ID         Own an existing review in the foreground
+  wedjat types            Print the code mode TypeScript interface
+  wedjat docs             Show examples
+  wedjat --version        Show the installed version`;
+
+async function main([command, arg]: string[]) {
+  switch (command) {
+    case undefined:
+    case "--help":
+    case "-h":
+      return console.log(usage);
+    case "--version":
+      return console.log(version);
+    case "docs":
+      return console.log(
+        usage +
+          `
+
+Scripts run with your user's permissions. Use an async function body with
+top-level await and return a JSON result. Paths use the working directory.
+Use wedjat types for the precise manifest and return shapes.
+
+wedjat run <<'JS'
+const r = await wedjat.create({title:'Sign in'})
+await r.publish({
+  id:'welcome',title:'Welcome',kind:'proposal',
+  variants:[{id:'one',title:'Initial',artifacts:['./welcome.png']}]
+})
+return {id:r.id, origin:r.origin, url:r.url}
+JS
+
+Keep the invitation URL private. Forward only the HTTP port. Preserve the
+fragment when replacing the origin. Each person should get their own
+invitation from r.invite({author:'Name',access:'feedback'}).
+
+wedjat run <<'JS'
+const r = await wedjat.open('REVIEW_ID')
+return r.feedback.wait({since:0, timeout:30000})
+JS
+
+Use parent with the observed revision number to update an existing item.
+Use r.stop() to stop the session. Opening again resumes the same review.
+WEDJAT_HOME defaults to ~/.wedjat. WEDJAT_IDLE_MS defaults to 1800000.`,
+      );
+    case "types":
+      return console.log(await Bun.file(import.meta.dir + "/wedjat.d.ts").text());
+    case "serve":
+      if (!arg) throw new Error("Specify an existing review ID.");
+      return console.log(JSON.stringify(serve(arg)));
+    case "run": {
+      const source = await (arg && arg !== "-" ? Bun.file(arg) : Bun.stdin).text();
+      const value = await runScript(source, wedjat);
+      if (value !== undefined) console.log(JSON.stringify(value));
+      return;
+    }
+    default:
+      throw new Error("Unknown command. Run wedjat --help.");
+  }
+}
+
+try {
+  await main(Bun.argv.slice(2));
+} catch (e) {
+  const error = e as Error & { code?: string; details?: unknown };
+  console.error(JSON.stringify({ error: error.message, code: error.code, details: error.details }));
+  process.exitCode = 1;
+}

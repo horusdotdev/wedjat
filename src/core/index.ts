@@ -249,6 +249,7 @@ export class Authority {
       (input.kind !== current.kind || (input.scope && !same(current.scope, input.scope)))
     )
       fail("Use a new item ID for another kind or scope.");
+    if (input.sourceId === input.id) fail("An item cannot be its own source.");
     if (input.sourceId) {
       ensureScope(actor, input.sourceId);
       if (!this.readItem(input.sourceId)) missing("Source item");
@@ -323,6 +324,8 @@ export class Authority {
       (input.request?.variantId && !exists(input.request.variantId))
     )
       fail("Unknown or unavailable variant.");
+    if (input.variantId && input.request?.variantId && input.variantId !== input.request.variantId)
+      fail("The request must refer to the current variant.");
     if (input.decision === "choose") {
       if (item.kind !== "concept" || !input.choices?.length || !input.choices.every(exists))
         fail("Choose available concept variants.");
@@ -330,6 +333,12 @@ export class Authority {
     } else if (input.choices?.length) fail("Choices require a choose decision.");
     if (input.decision === "approve" && item.kind === "concept")
       fail("Choose a direction for a concept.");
+    if (
+      input.decision === "approve" &&
+      item.variants.length &&
+      !item.variants.some((v) => exists(v.id) && v.role !== "before")
+    )
+      fail("Wait for the proposed evidence before approving.");
     const key = target(input),
       stored = this.load(actor, key),
       current = stored.draft;
@@ -411,14 +420,19 @@ export class Authority {
       JSON.stringify(body),
     ]);
     for (const entry of entries) {
-      const {
-        changed: _,
-        requestId: __,
-        request: ___,
-        previousSubmissionId: ____,
-        noteOrigin: _____,
-        ...draft
-      } = entry;
+      const draft: Draft = {
+        author: entry.author,
+        itemId: entry.itemId,
+        revision: entry.revision,
+        variantId: entry.variantId,
+        decision: entry.decision,
+        note: entry.note,
+        choices: entry.choices,
+        dirty: false,
+        updatedAt: entry.updatedAt,
+        // Clearing a one-shot request invalidates stale drafts in other tabs.
+        version: entry.version + (entry.request ? 1 : 0),
+      };
       this.sql.run("UPDATE drafts SET body=?,previous=? WHERE author=? AND target=?", [
         JSON.stringify(draft),
         JSON.stringify({ id, entry }),
@@ -437,12 +451,25 @@ export class Authority {
       if (!allowed(actor, entry.itemId)) return false;
       if (own || actor.roles.includes("coordinate")) return true;
       const item = this.readItem(entry.itemId, entry.revision);
-      return (
-        item?.producer === actor.author ||
-        item?.variants.some(
-          (v) => v.producer === actor.author && (!entry.variantId || v.id === entry.variantId),
-        )
-      );
+      if (!item) return false;
+      if (entry.variantId)
+        return item.variants.some((v) => v.producer === actor.author && v.id === entry.variantId);
+      const contributes =
+        item.producer === actor.author || item.variants.some((v) => v.producer === actor.author);
+      if (!contributes) return false;
+      // An item-wide submission can also contain a request for one producer.
+      // Keep that instruction off the other producers' queues.
+      const requested = entry.request?.variantId;
+      if (
+        requested &&
+        !item.variants.some((v) => v.id === requested && v.producer === actor.author)
+      ) {
+        delete entry.request;
+        delete entry.requestId;
+        entry.changed = entry.changed.filter((key) => key !== "request");
+        if (!entry.changed.length) return false;
+      }
+      return true;
     });
     if (!submission.entries.length) return;
     submission.acknowledgedBy = this.sql

@@ -1,0 +1,391 @@
+import type {
+  Command,
+  Decision,
+  Draft,
+  DraftRef,
+  Failure,
+  Feedback,
+  Item,
+  Result,
+  Scope,
+  Snapshot,
+  Submission,
+  Target,
+} from "../contracts";
+
+export type Execute = <
+  C extends Extract<Command, { op: "snapshot" | "history" | "saveDraft" | "submit" }>,
+>(
+  command: C,
+) => Promise<Result<C>>;
+export type Reply = DraftRef & Feedback;
+type Batch = { retryKey: string; entries: Reply[] };
+export type Pending = { draft: Reply; error?: string; conflict?: Draft | null };
+type SavedState = { edits: [string, Pending][]; batch?: Batch };
+type Status = "Saving…" | "Save failed" | "Conflict" | "Saved" | "Sent" | "";
+export const targetKey = (target: Target) =>
+  JSON.stringify([target.itemId, target.revision, target.variantId ?? null]);
+export const itemKey = (item: Item) => targetKey({ itemId: item.id, revision: item.revision });
+export const dimensions = [
+  "theme",
+  "locale",
+  "device",
+  "orientation",
+  "state",
+  "sheet",
+  "scenario",
+] as const;
+export const viewport = (scope: Scope) =>
+  scope.width && scope.height ? `${scope.width} × ${scope.height}` : "";
+export const context = (item: Item) =>
+  [
+    viewport(item.scope),
+    item.scope.device,
+    item.scope.orientation,
+    item.scope.locale,
+    item.scope.theme,
+    item.scope.sheet,
+    item.scope.state,
+    item.scope.scenario,
+    `r${item.revision}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+const labels: Record<Decision, string> = {
+  approve: "Approved",
+  discard: "Discarded",
+  choose: "Chosen",
+  defer: "Deferred",
+};
+export function describe(d: Feedback, item?: Item) {
+  const choices = d.choices
+    ?.map((choice) => item?.variants.find((v) => v.id === choice)?.title ?? choice)
+    .join(" + ");
+  if (d.decision === "choose" && choices) return choices;
+  if (d.decision) return labels[d.decision];
+  if (d.request) return "Variants requested";
+  return d.note?.trim() ? "Note added" : "";
+}
+export function ready(item: Item, id: string) {
+  return item.variants.some(
+    (v) => v.id === id && (!v.status || v.status === "ready") && v.artifacts.length > 0,
+  );
+}
+export const reference = ({ itemId, revision, variantId, version }: DraftRef): DraftRef => ({
+  itemId,
+  revision,
+  ...(variantId ? { variantId } : {}),
+  version,
+});
+const clean = ({ decision, choices, note, request }: Feedback): Feedback => ({
+  ...(decision ? { decision } : {}),
+  ...(choices?.length && decision === "choose" ? { choices } : {}),
+  ...(note ? { note } : {}),
+  ...(request ? { request } : {}),
+});
+export const sameFeedback = (a: Feedback, b: Feedback) =>
+  JSON.stringify(clean(a)) === JSON.stringify(clean(b));
+export const humanError = (reason: unknown) =>
+  reason && typeof reason === "object" && "message" in reason
+    ? String(reason.message)
+    : "Connection interrupted.";
+const revoked = (reason: unknown) => [401, 403].includes((reason as Failure)?.status);
+function uuid() {
+  if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+// A single tab owns its unacknowledged edits. Storage access can be denied on
+// private or forwarded routes, in which case recovery still works from the owner.
+export class Journal {
+  private key: string;
+  available = true;
+  constructor(snapshot: Snapshot) {
+    const scope = JSON.stringify([snapshot.review.id, snapshot.principal.author]);
+    this.key = "wedjat:pending:" + scope;
+  }
+  load(): SavedState {
+    try {
+      const raw = sessionStorage.getItem(this.key);
+      if (raw) {
+        const state = JSON.parse(raw);
+        if (Array.isArray(state.edits)) return state;
+      }
+    } catch {
+      this.available = false;
+    }
+    return { edits: [] };
+  }
+  store(state: SavedState) {
+    try {
+      if (!state.batch && !state.edits.length) sessionStorage.removeItem(this.key);
+      else sessionStorage.setItem(this.key, JSON.stringify(state));
+      this.available = true;
+    } catch {
+      this.available = false;
+    }
+  }
+}
+
+// The server is authoritative for versions, dirty flags and receipts. Keep one
+// writer per target. Awaiting a slow acknowledgement never locks another item.
+export class Review {
+  snapshot: Snapshot;
+  readonly drafts = new Map<string, Draft>();
+  readonly pending = new Map<string, Pending>();
+  private readonly writing = new Set<string>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly listeners = new Set<() => void>();
+  private epoch = 0;
+  private fetching = false;
+  private missed = false;
+  private sent = new Map<string, number>();
+  readonly journal: Journal;
+  batch?: Batch;
+  offline = false;
+  revoked = false;
+  sending = false;
+  submitError = "";
+  constructor(
+    snapshot: Snapshot,
+    readonly execute: Execute,
+    journal = new Journal(snapshot),
+  ) {
+    this.snapshot = snapshot;
+    this.journal = journal;
+    const saved = journal.load();
+    this.batch = saved.batch;
+    for (const [key, p] of saved.edits) {
+      if (snapshot.items.some((i) => i.id === p.draft.itemId)) this.pending.set(key, p);
+    }
+    this.accept(snapshot);
+  }
+  subscribe = (notify: () => void) => {
+    this.listeners.add(notify);
+    return () => {
+      this.listeners.delete(notify);
+    };
+  };
+  revision = () => this.epoch;
+  private emit() {
+    ++this.epoch;
+    for (const listener of this.listeners) listener();
+  }
+  private persist() {
+    this.journal.store({ edits: [...this.pending], batch: this.batch });
+  }
+  private record(draft: Draft) {
+    const key = targetKey(draft);
+    const previous = this.drafts.get(key);
+    if (
+      previous &&
+      (previous.version > draft.version || (previous.version === draft.version && !previous.dirty))
+    )
+      return;
+    this.drafts.set(key, draft);
+  }
+  private accept(snapshot: Snapshot) {
+    if (snapshot.cursor < this.snapshot.cursor) return;
+    this.snapshot = snapshot;
+    for (const draft of snapshot.drafts) this.record(draft);
+    for (const submission of snapshot.submissions) {
+      if (submission.author !== snapshot.principal.author) continue;
+      this.markSent(submission);
+      if (submission.retryKey === this.batch?.retryKey) {
+        this.batch = undefined;
+        this.submitError = "";
+      }
+    }
+    for (const [key, p] of this.pending) {
+      const remote = this.drafts.get(key);
+      if (!remote || this.writing.has(key) || remote.version <= p.draft.version) continue;
+      if (sameFeedback(remote, p.draft)) this.pending.delete(key);
+      else p.conflict = remote;
+    }
+    this.offline = false;
+    this.persist();
+    this.emit();
+  }
+  private markSent(receipt: Submission) {
+    for (const entry of receipt.entries) {
+      const key = targetKey(entry);
+      this.sent.set(key, Math.max(entry.version, this.sent.get(key) ?? 0));
+    }
+  }
+  refresh = async () => {
+    if (this.revoked) return;
+    if (this.fetching) {
+      this.missed = true;
+      return;
+    }
+    this.fetching = true;
+    try {
+      const snapshot = await this.execute({ op: "snapshot" });
+      if (
+        snapshot.principal.author !== this.snapshot.principal.author ||
+        snapshot.review.id !== this.snapshot.review.id
+      ) {
+        this.revoked = true;
+        this.emit();
+        return;
+      }
+      this.accept(snapshot);
+      this.retry();
+    } catch (reason) {
+      this.revoked = revoked(reason);
+      this.offline = true;
+      this.emit();
+    } finally {
+      this.fetching = false;
+      if (this.missed) {
+        this.missed = false;
+        void this.refresh();
+      }
+    }
+  };
+  retry() {
+    for (const [key, p] of this.pending) {
+      if (p.conflict === undefined && !this.writing.has(key) && !this.timers.has(key))
+        void this.flush(key);
+    }
+  }
+  reply(item: Item): Reply {
+    const key = itemKey(item);
+    return (
+      this.pending.get(key)?.draft ??
+      this.drafts.get(key) ?? { itemId: item.id, revision: item.revision, version: 0 }
+    );
+  }
+  status(key: string): Status {
+    const p = this.pending.get(key);
+    if (p) return p.conflict !== undefined ? "Conflict" : p.error ? "Save failed" : "Saving…";
+    const d = this.drafts.get(key);
+    return !d ? "" : this.unsent(d) ? "Saved" : "Sent";
+  }
+  private unsent(d: Draft) {
+    return d.dirty && d.version > (this.sent.get(targetKey(d)) ?? 0);
+  }
+  get sendable() {
+    return [...this.drafts.values()].filter(
+      (d) => this.unsent(d) && !this.pending.has(targetKey(d)),
+    );
+  }
+  edit(item: Item, fields: Feedback) {
+    const key = itemKey(item),
+      prior = this.reply(item);
+    const draft = { ...reference(prior), ...clean({ ...prior, ...fields }) };
+    if (sameFeedback(prior, draft)) return;
+    const pending = this.pending.get(key);
+    this.pending.set(key, { draft, conflict: pending?.conflict });
+    this.persist();
+    this.schedule(key, "note" in fields ? 200 : 0);
+    this.emit();
+  }
+  private schedule(key: string, delay: number) {
+    clearTimeout(this.timers.get(key));
+    this.timers.set(
+      key,
+      setTimeout(() => {
+        this.timers.delete(key);
+        void this.flush(key);
+      }, delay),
+    );
+  }
+  async flush(key: string) {
+    const pending = this.pending.get(key);
+    if (!pending || pending.conflict !== undefined || this.writing.has(key) || this.revoked) return;
+    this.writing.add(key);
+    clearTimeout(this.timers.get(key));
+    this.timers.delete(key);
+    if (pending.error) {
+      delete pending.error;
+      this.emit();
+    }
+    try {
+      const saved = await this.execute({ op: "saveDraft", draft: pending.draft });
+      this.record(saved);
+      const current = this.pending.get(key);
+      if (current === pending) this.pending.delete(key);
+      else if (current) current.draft = { ...current.draft, version: saved.version };
+    } catch (reason) {
+      const current = this.pending.get(key);
+      const error = reason as Failure;
+      if (revoked(error)) this.revoked = true;
+      if (!current) return;
+      if (error.status === 409 || error.code === "conflict") {
+        const remote = (error.details as { current?: Draft })?.current ?? null;
+        if (remote) this.record(remote);
+        if (remote && sameFeedback(remote, current.draft)) this.pending.delete(key);
+        else if (remote && sameFeedback(remote, pending.draft) && current !== pending)
+          current.draft = { ...current.draft, version: remote.version };
+        else current.conflict = remote;
+      } else current.error = humanError(reason);
+    } finally {
+      this.writing.delete(key);
+      this.persist();
+      this.emit();
+      const current = this.pending.get(key);
+      if (current && !current.error && current.conflict === undefined && !this.timers.has(key))
+        this.schedule(key, 0);
+    }
+  }
+  resolve(key: string, local: boolean) {
+    const p = this.pending.get(key);
+    if (p?.conflict === undefined) return;
+    if (local) {
+      this.pending.set(key, { draft: { ...p.draft, version: p.conflict?.version ?? 0 } });
+      this.schedule(key, 0);
+    } else this.pending.delete(key);
+    this.persist();
+    this.emit();
+  }
+  async submit(entries: Reply[]): Promise<Submission | undefined> {
+    if (this.sending || this.revoked) return;
+    if (
+      !this.batch &&
+      (!entries.length ||
+        entries.some(
+          (d) =>
+            this.pending.has(targetKey(d)) || this.drafts.get(targetKey(d))?.version !== d.version,
+        ))
+    ) {
+      this.submitError = "Your selection changed. Close this sheet and review the latest drafts.";
+      this.emit();
+      return;
+    }
+    this.sending = true;
+    this.submitError = "";
+    const batch = this.batch ?? { retryKey: uuid(), entries };
+    this.batch = batch;
+    this.persist();
+    this.emit();
+    try {
+      const receipt = await this.execute({
+        op: "submit",
+        retryKey: batch.retryKey,
+        entries: batch.entries.map(reference),
+      });
+      this.markSent(receipt);
+      this.batch = undefined;
+      if (!this.snapshot.submissions.some((s) => s.id === receipt.id)) {
+        this.snapshot = { ...this.snapshot, submissions: [receipt, ...this.snapshot.submissions] };
+      }
+      void this.refresh();
+      return receipt;
+    } catch (reason) {
+      if (revoked(reason)) this.revoked = true;
+      const status = (reason as Failure)?.status;
+      if (status >= 400 && status < 500 && status !== 408) {
+        this.batch = undefined;
+        this.submitError = humanError(reason) + " Close and review the updated drafts.";
+      } else this.submitError = "Receipt unavailable. Retry this batch to check delivery.";
+      void this.refresh();
+    } finally {
+      this.sending = false;
+      this.persist();
+      this.emit();
+    }
+  }
+}

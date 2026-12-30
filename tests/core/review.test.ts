@@ -113,7 +113,8 @@ describe("partial delivery and recovery", () => {
     expect(first.entries[0].requestId).toBeTruthy();
     expect(first.entries[0].decision).toBeUndefined();
     expect(snapshot().drafts[0].request).toBeUndefined();
-    const second = submit("2", [edit("a", { decision: "approve", note: "move label" }, 1)]);
+    error(() => edit("a", { request: saved.request }, 1), 409);
+    const second = submit("2", [edit("a", { decision: "approve", note: "move label" }, 2)]);
     expect(second.entries[0]).toMatchObject({
       decision: "approve",
       changed: ["decision"],
@@ -121,11 +122,11 @@ describe("partial delivery and recovery", () => {
       noteOrigin: { version: 1, revision: 1 },
     });
     expect(second.entries[0].requestId).toBeUndefined();
-    const third = submit("3", [edit("a", { decision: "approve" }, 2)]);
+    const third = submit("3", [edit("a", { decision: "approve" }, 3)]);
     expect(third.entries[0].changed).toEqual(["note"]);
     expect(third.entries[0].note).toBeUndefined();
-    expect(edit("a", { decision: "approve" }, 3).dirty).toBe(false);
-    expect(edit("a", {}, 4).dirty).toBe(true);
+    expect(edit("a", { decision: "approve" }, 4).dirty).toBe(false);
+    expect(edit("a", {}, 5).dirty).toBe(true);
   });
 });
 
@@ -231,4 +232,45 @@ describe("credentials and assets", () => {
     raw.close();
     error(() => new Authority(other), 409);
   });
+});
+
+test("only the intended producer receives a scoped request or can acknowledge it", () => {
+  const senders = ["first", "second"].map((author) =>
+    owner.issue({ author, roles: ["view", "publish"], itemIds: ["a"] }),
+  );
+  publish({
+    ...proposal("a"),
+    kind: "concept",
+    variants: [
+      { ...option("01"), producer: "first" },
+      { ...option("02"), producer: "second" },
+    ],
+  });
+  const request = { variantId: "01", count: 3, text: "Other colors" };
+  const submitted = submit("one", [edit("a", { request })]);
+  expect(feed(0, 100, senders[0]).submissions[0].entries[0].request).toEqual(request);
+  expect(feed(0, 100, senders[1]).submissions).toEqual([]);
+  error(() => owner.execute(senders[1], { op: "ack", submissionId: submitted.id }), 404);
+  submit("both", [edit("a", { request, decision: "choose", choices: ["01"] }, 2)]);
+  const second = feed(0, 100, senders[1]).submissions;
+  expect(second).toHaveLength(1);
+  expect(second[0].entries[0].decision).toBe("choose");
+  expect(second[0].entries[0].request).toBeUndefined();
+  expect(feed().submissions.at(-1)?.entries[0].request).toEqual(request);
+});
+
+test("incomplete evidence cannot be approved and invalid manifest changes are atomic", () => {
+  const pending: PublishItem = {
+    ...proposal("a"),
+    kind: "change",
+    variants: [
+      { ...option("initial"), role: "before" },
+      { id: "new", title: "New", role: "after", status: "pending", artifacts: [] },
+    ],
+  };
+  publish(pending);
+  error(() => edit("a", { decision: "approve" }), 400);
+  error(() => publish({ ...pending, parent: 1, sourceId: "a" }), 400);
+  publish({ ...pending, parent: 1, variants: [{ ...option("new"), role: "after" }] });
+  expect(edit("a", { decision: "approve" }, 0, 2).dirty).toBe(true);
 });
