@@ -2,7 +2,7 @@
 
 [Technical design](design.md) · [Glossary](../CONTEXT.md) · [Development checks](../README.md#development-checks)
 
-The [v0.1.1 release checklist](#5-ship-to-agents) tracks the next private release. Sections 0–4 record earlier builds through v0.1.0. A fresh agent reviewed Wedjat itself. Two linked machines exchanged evidence, and a browser on a second machine recovered a private draft over a test forward.
+The [v0.1.1 release results](#5-ship-to-agents) cover private publication and installation on macOS arm64 and Linux x64. Sections 0–4 record earlier builds through v0.1.0. A fresh agent reviewed Wedjat itself. Two linked machines exchanged evidence, and a browser on a second machine recovered a private draft over a test forward.
 
 ## 0. Validate assumptions
 
@@ -50,12 +50,19 @@ The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switch
 
 ## 5. Ship to agents
 
-### v0.1.1 private release checklist
+### v0.1.1 private release results
 
-- Run the [compiled journeys](e2e.md) on the candidate. Verify one tap sends all ready drafts, each selection gesture opens the picker without sending, and unchecked drafts remain private. Check that the actual suggested options are highlighted and opening the rationale makes no decision.
-- Publish the [interactive example](../examples/README.md#try-an-interactive-prototype). Change screens and themes using Wedjat's controls and verify the edited display name survives. Check for duplicate preview controls inside the product.
-- In a private T3 test thread, use the [reviewer-link helper](../skills/wedjat/references/operations.md#t3-feedback-notifications) for a feedback invitation. Verify automatic notification of a submission, read it from the coordinator's cursor and acknowledge it separately. Confirm view-only invitations skip watcher setup.
-- Follow the [release procedure](release.md) on macOS arm64 and Linux x64. Verify the candidate binaries, receipts, checksums and tag before private publication. After upload, check the published assets and repeat the pinned installation, restart and offline reuse checks on both targets.
+**Published privately.** The annotated tag for [v0.1.1](https://github.com/horusdotdev/wedjat/releases/tag/v0.1.1) points to [`9f543ab`](https://github.com/horusdotdev/wedjat/commit/9f543abc610a7a5d51d2bc21f192af6957e23d11).
+
+**macOS arm64 acceptance passed.** All 63 Vitest checks passed, including 13 release checks repeated against the compiled binary. The 8 peer, 5 runtime and 12 core tests passed, as did the compiled Fate workflow and [local forwarding rehearsal](../tests/forward/README.md).
+
+- **Review behavior.** All 25 [compiled journeys](e2e.md), 9 media checks, 21 isolation checks and 3 compiled isolation checks passed. One tap sent all ready drafts. Each selection gesture opened the picker without sending, and unchecked drafts stayed private. Opening the rationale for highlighted suggestions left decisions unchanged.
+- **Interactive example.** Chromium 161 ran the [example](../examples/README.md#try-an-interactive-prototype) directly and through the loopback forward. Trip showed the edited name beside “(you)”. After switching to dark mode and returning to Profile, the input retained the edit. Only Wedjat displayed screen and theme controls.
+- **T3 feedback.** A feedback invitation from the [reviewer-link helper](../skills/wedjat/references/operations.md#t3-feedback-notifications) triggered one notification in the idle private T3 thread when the reviewer submitted. The coordinator read the submission from its cursor and acknowledged it separately. The [automated watcher test](../tests/runtime/watcher.test.ts) verified that view-only invitations skip watcher setup.
+
+**Linux x64 acceptance passed.** The Linux build passed 13 release checks and 17 core and runtime tests.
+
+**Both targets passed [release verification](release.md).** Assembly verified each executable against its receipt. The SHA-256 digests of all four GitHub assets matched the assembled files. On each platform, the fresh pinned download and the cached executable reused offline matched the size and digest in the receipt. Both executables passed the restart test with an empty `PATH`.
 
 ### Historical results for v0.1.0
 
