@@ -55,6 +55,7 @@ self.onmessage = ({ data: { html, width, height } }) => {
     } else throw Error("A script needs bundling");
   }
   // Eval is confined to this opaque worker, which has no native DOM or navigation.
+  // oxlint-disable-next-line no-eval -- execute the bundled prototype only in the worker
   (0, eval)(scripts.join("\n;\n"));
   for (const element of doc.querySelectorAll("*")) {
     for (const { name, value } of element.attributes) {

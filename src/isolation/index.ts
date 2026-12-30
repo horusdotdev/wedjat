@@ -10,28 +10,30 @@ export interface InteractivePreviewProps {
   height: number;
 }
 
-const policy = [
-  "default-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "script-src 'unsafe-inline' 'unsafe-eval'",
-  "worker-src blob:",
-  "style-src 'unsafe-inline'",
-  "img-src data:",
-  "font-src data:",
-  "media-src data:",
-].join("; ");
-
+// A classic blob worker works in opaque origins. LinkeDOM's standalone bundle
+// has one trailing ESM export. Keep its lexical bindings out of the guest global.
+const workerSource =
+  "(() => {\n" + dom.replace(/export \{[^}]*\};?\s*$/, "") + "\n" + prototype + "\n})();";
 function frameDocument(html: string) {
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))));
+  const policy = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `script-src 'nonce-${nonce}' 'unsafe-eval'`,
+    "worker-src blob:",
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+    "media-src data:",
+  ].join("; ");
+
   // The trusted renderer never evaluates this string or passes it to an HTML parser.
-  const input = JSON.stringify([
-    "(() => {\n" + dom.slice(0, dom.lastIndexOf("export {")) + "\n" + prototype + "\n})();",
-    html,
-  ]).replaceAll("<", "\\u003c");
+  const input = JSON.stringify([workerSource, html]).replaceAll("<", "\\u003c");
   return `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="${policy}">
     <body>Interactive preview unavailable. Ask for a still or recording.
-    <script>${renderer}\nrenderPreview(...${input});</script>`;
+    <script nonce="${nonce}">${renderer}\nrenderPreview(...${input});</script>`;
 }
 
 /** Keep the layout viewport at the prototype's target size. Scale in the parent. */

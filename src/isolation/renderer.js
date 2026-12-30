@@ -1,7 +1,7 @@
 // This is the entire trusted code in the opaque frame. Worker messages can be
 // arbitrary structured clones. Never assign arbitrary properties, parse markup,
 // resolve URLs, forward messages, or give the worker a reference to this window.
-function renderPreview(source, html) {
+self.renderPreview = function (source, html) {
   const tags = new Set(
     (
       "html head body style main section article aside header footer nav div span a button " +
@@ -34,8 +34,9 @@ function renderPreview(source, html) {
     if (typeof item === "string") {
       if (previous?.nodeType === 3) {
         if (previous.data !== item) previous.data = item;
-      } else parent.insertBefore(document.createTextNode(item), previous);
-      return true;
+        return previous;
+      }
+      return parent.insertBefore(document.createTextNode(item), previous);
     }
     if (!item || depth > 100 || !tags.has(item.tag)) return false;
     const { tag, attrs, children, id } = item;
@@ -66,18 +67,15 @@ function renderPreview(source, html) {
     for (const key of node.getAttributeNames()) if (!keep.has(key)) node.removeAttribute(key);
     let cursor = node.firstChild;
     for (const child of children) {
-      const before = cursor?.previousSibling ?? (cursor ? null : node.lastChild);
-      if (patch(node, cursor, child, depth + 1)) {
-        const rendered = before ? before.nextSibling : node.firstChild;
-        cursor = rendered.nextSibling;
-      }
+      const rendered = patch(node, cursor, child, depth + 1);
+      if (rendered) cursor = rendered.nextSibling;
     }
     while (cursor) {
       const next = cursor.nextSibling;
       cursor.remove();
       cursor = next;
     }
-    return true;
+    return node;
   }
   const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
   const worker = new Worker(url);
@@ -118,4 +116,4 @@ function renderPreview(source, html) {
     );
   }
   worker.postMessage({ html, width: innerWidth, height: innerHeight });
-}
+};
