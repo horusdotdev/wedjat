@@ -11,7 +11,12 @@ type Link = Pick<Session, "origin" | "url" | "id">;
 
 // Only use code mode. Keep the runner's output (including any error text)
 // private, and never put invitations in a process argument or script file.
-async function run<T>(home: string, operation: string, code: string, file = false): Promise<T> {
+export async function run<T>(
+  home: string,
+  operation: string,
+  code: string,
+  file = false,
+): Promise<T> {
   const args = ["run"];
   if (file) {
     await writeFile(join(home, "publish.js"), code);
@@ -23,7 +28,12 @@ async function run<T>(home: string, operation: string, code: string, file = fals
       args,
       {
         cwd: home,
-        env: { HOME: home, WEDJAT_HOME: join(home, "reviews"), PATH: "" },
+        env: {
+          HOME: home,
+          WEDJAT_HOME: join(home, "reviews"),
+          PATH: "",
+          WEDJAT_PEER_LOOPBACK: "1",
+        },
         timeout: 25_000,
         maxBuffer: 8 * 1024 * 1024,
         encoding: "utf8",

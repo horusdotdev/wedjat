@@ -1,5 +1,5 @@
 import { cart, expect, payment, proposal, test } from "./fixtures";
-import { note, queue, saved, select, send } from "./reviewer";
+import { note, preview, queue, saved, select, send } from "./reviewer";
 
 test("partial review survives reload, lost receipt, restart and acknowledgement", async ({
   review,
@@ -177,4 +177,34 @@ test("approve 101 dark screens, defer 101 light screens and reopen one changed s
   await page.getByRole("combobox", { name: "Progress" }).selectOption("Open");
   await page.getByRole("button", { name: "Show 1 of 202" }).click();
   await expect(queue(page)).toContainText(items[0].title);
+});
+
+test("send one selected draft and keep the other private through reload", async ({
+  review,
+  visit,
+}) => {
+  await review.publish([cart, payment]);
+  const page = await visit(review);
+  await note(page).fill("Send the cart note");
+  await saved(page);
+  await select(page, payment.title);
+  await note(page).fill("Private until confirmed");
+  await saved(page);
+  const sheet = await preview(page, 2);
+  await sheet.getByRole("checkbox", { name: "Include cart r1" }).check();
+  await sheet.getByRole("button", { name: "Send 1 change", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  const first = await review.read();
+  expect(first.submissions).toHaveLength(1);
+  expect(first.submissions[0].entries).toMatchObject([
+    { itemId: cart.id, note: "Send the cart note" },
+  ]);
+  await page.reload();
+  await expect(note(page)).toHaveValue("Private until confirmed");
+  await send(page, 1);
+  const second = await review.read(first.cursor);
+  expect(second.submissions).toHaveLength(1);
+  expect(second.submissions[0].entries).toMatchObject([
+    { itemId: payment.id, note: "Private until confirmed" },
+  ]);
 });

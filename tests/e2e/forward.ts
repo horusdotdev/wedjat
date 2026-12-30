@@ -64,11 +64,10 @@ export async function forward(upstream: string) {
     const submit = body?.includes("retryKey");
     if (fault) {
       // Prevent a live refresh racing the explicit retry.
-      if (!submit) {
+      if (fault === "interrupted" || !submit) {
         res.writeHead(503).end();
         return;
       }
-      if (fault === "interrupted") fault = undefined;
     }
     const outbound = request(
       {
@@ -82,11 +81,17 @@ export async function forward(upstream: string) {
       (reply) => {
         reply.on("error", () => res.destroy());
         if (fault === "armed" && submit && reply.statusCode === 200) {
-          // Drain the committed response, then lose the connection before the
-          // browser gets even the headers. Close any live subscriptions too.
+          // Flush headers so Chromium will not transparently replay a reset POST.
+          // Withhold the entire body and interrupt live updates too.
           reply.once("end", () => {
             fault = "interrupted";
-            disconnect();
+            res.writeHead(200, {
+              "content-type": "application/json",
+              "content-length": reply.headers["content-length"] ?? 1,
+            });
+            res.flushHeaders();
+            res.socket?.end();
+            for (const socket of sockets) if (socket !== res.socket) socket.destroy();
           });
           reply.resume();
           return;
@@ -121,6 +126,9 @@ export async function forward(upstream: string) {
     },
     dropNextReceipt() {
       fault = "armed";
+    },
+    restoreDelivery() {
+      fault = undefined;
     },
     get interrupted() {
       return fault === "interrupted";

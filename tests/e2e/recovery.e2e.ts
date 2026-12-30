@@ -1,5 +1,5 @@
 import { cart, expect, payment, proposal, test } from "./fixtures";
-import { note, queue, saved, select, send } from "./reviewer";
+import { denyStorage, note, queue, saved, select, send } from "./reviewer";
 
 test("an offline edit survives denied browser storage, retry and subsequent owner restart", async ({
   review,
@@ -7,20 +7,11 @@ test("an offline edit survives denied browser storage, retry and subsequent owne
 }) => {
   await review.publish(cart);
   const page = await visit(review);
-  await page.addInitScript(() => {
-    for (const storage of ["localStorage", "sessionStorage"]) {
-      Object.defineProperty(window, storage, {
-        get() {
-          throw new DOMException("Denied", "SecurityError");
-        },
-      });
-    }
-  });
-  await page.reload();
-  await expect(note(page)).toBeVisible();
+  await denyStorage(page);
   review.proxy.pause();
   await note(page).fill("Do not lose this edit");
-  await page.getByRole("button", { name: /Review pending edits/ }).click();
+  await expect(page.getByRole("button", { name: /Review pending edits/ })).toBeVisible();
+  await page.getByRole("button", { name: /No local backup/ }).click();
   const recovery = page.getByRole("dialog", { name: "Pending edits" });
   await expect(recovery).toContainText("Browser storage unavailable");
   await expect(recovery).toContainText("Do not lose this edit");

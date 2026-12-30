@@ -165,6 +165,7 @@ test("combine directions, compare a flow and request variants without clearing c
   await button("Review options").click();
   await button("Compare whole flow").click();
   const row = page
+    .getByRole("dialog", { name: "Compare flow" })
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Direction 03" }) });
   await row.getByRole("button", { name: /Choose across flow/ }).click();

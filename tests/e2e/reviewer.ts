@@ -10,7 +10,8 @@ export const saved = (page: Page) => expect(page.getByText("Saved", { exact: tru
 export async function preview(page: Page, count: number) {
   await page.getByRole("button", { name: /Send feedback/ }).click();
   const sheet = page.getByRole("dialog", { name: "Send feedback" });
-  await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count);
+  await expect(sheet.getByRole("checkbox")).toHaveCount(count);
+  await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count === 1 ? 1 : 0);
   return sheet;
 }
 
@@ -19,6 +20,10 @@ export async function send(page: Page, count: number, loseReceipt?: Producer) {
     page.getByRole("button", { name: "Send feedback · " + count, exact: true }),
   ).toBeEnabled();
   const sheet = await preview(page, count);
+  if (count > 1) {
+    await sheet.getByRole("button", { name: "Select all" }).click();
+    await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count);
+  }
   loseReceipt?.proxy.dropNextReceipt();
   await sheet
     .getByRole("button", {
@@ -30,7 +35,10 @@ export async function send(page: Page, count: number, loseReceipt?: Producer) {
     await expect.poll(() => loseReceipt.proxy.interrupted).toBe(true);
     const first = await loseReceipt.read();
     expect(first.submissions).toHaveLength(1);
-    await sheet.getByRole("button", { name: "Retry delivery" }).click();
+    const retry = sheet.getByRole("button", { name: "Retry delivery" });
+    await expect(retry).toBeEnabled();
+    loseReceipt.proxy.restoreDelivery();
+    await retry.click();
     await expect(sheet).toBeHidden();
     expect(loseReceipt.proxy.interrupted).toBe(false);
     expect((await loseReceipt.read()).submissions.map((s) => s.id)).toEqual([
@@ -39,4 +47,19 @@ export async function send(page: Page, count: number, loseReceipt?: Producer) {
   }
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "Sent " + count + " ·" })).toBeVisible();
+}
+
+export async function denyStorage(page: Page) {
+  await expect(note(page)).toBeVisible();
+  await page.addInitScript(() => {
+    for (const storage of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, storage, {
+        get() {
+          throw new DOMException("Denied", "SecurityError");
+        },
+      });
+    }
+  });
+  await page.reload();
+  await expect(note(page)).toBeVisible();
 }
