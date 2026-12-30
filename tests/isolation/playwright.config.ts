@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "preview.spec.ts",
+  testMatch: process.env.WEDJAT_COMPILED === "1" ? "compiled.e2e.ts" : "preview.spec.ts",
   outputDir: join(tmpdir(), "wedjat-isolation-" + process.pid),
   preserveOutput: "never",
   use: { trace: "off", screenshot: "off", video: "off" },
