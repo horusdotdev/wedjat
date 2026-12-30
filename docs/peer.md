@@ -146,3 +146,16 @@ programmatically and avoid shell history. Keep plaintext signaling in private pi
   fixture uploaded by the other host to a temporary draft release in the private
   repository. The draft was removed unpublished. This checks access for the
   two authenticated hosts. It does not test distribution of a release binary.
+
+### Simultaneous remote producers
+
+At commit `163bae6`, two independent detached producer daemons on one Mac connected
+simultaneously to the same compiled Linux owner. The test used private direct
+WebRTC connections and encrypted JWE signaling.
+
+1. Both producers published revision 1 of their assigned items. The owner denied
+   attempts to read history or publish outside each producer's scope.
+2. The owner revoked producer A. A received `PEER_CLOSED`. Producer B remained
+   ready and published revision 2.
+3. The Linux owner verified one revision for A's item and two for B's item.
+   Cleanup was confirmed on both hosts.

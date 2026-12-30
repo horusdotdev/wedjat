@@ -44,7 +44,9 @@ The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switch
 
 **Two-host exchange verified.** The [recorded production run](peer.md#recorded-results-on-2026-12-30) used one Linux owner, a local producer and a Mac producer. The Mac verified a 524,289-byte round trip. After restart the coordinator collected a detached worker's answer, and that producer read and acknowledged the request, checked the next cursor and published revision 2. Only encrypted signaling and public keys crossed the agent route.
 
-[Transport checks](peer.md#production-checks) cover interrupted transfers, replay and expiry, revocation, restart and a blocked direct route. The [compiled browser journey](../tests/e2e/peer.e2e.ts) uses two loopback producers to check targeted feedback. Two producers both remote from the owner and an internet relay remain separate deployment checks. Follow the [private pairing procedure](remote.md).
+**Two simultaneous remote producers verified.** In the [second run](peer.md#simultaneous-remote-producers) at `163bae6`, two detached producers on one Mac published to the same Linux owner. Each could access only its assigned item. After the owner revoked one producer, the other published revision 2 without reconnecting.
+
+[Transport checks](peer.md#production-checks) cover interrupted transfers, replay and expiry, revocation, restart and a blocked direct route. The [compiled browser journey](../tests/e2e/peer.e2e.ts) uses two loopback producers to check targeted feedback. The remote runs used direct WebRTC. An internet relay remains unverified. Follow the [private pairing procedure](remote.md).
 
 ## 5. Ship to agents
 
