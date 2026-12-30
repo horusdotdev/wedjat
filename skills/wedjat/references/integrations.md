@@ -1,6 +1,28 @@
 # Install Wedjat and optional domain integrations
 
-Only install when requested. Use Python 3.9 or newer from a trusted Wedjat checkout. Run these commands from the repository root. Set `SKILLS` to an existing skills directory recognized by the host. The installer has no default destination.
+## Automatic setup
+
+The standalone `product-concepts` and `usability-review` skills run this check before design or audit work. Set `SKILLS_ROOT` to the existing directory containing the domain skill. For example, on this host the check runs as follows.
+
+```sh
+SKILLS_ROOT="$HOME/.agents/skills"
+SKILL_DIR="$SKILLS_ROOT/wedjat"
+if [ ! -f "$SKILL_DIR/scripts/ensure.sh" ]; then
+  SKILL_DIR="${WEDJAT_SOURCE_DIR:-$HOME/.t3/projects/wedjat}/skills/wedjat"
+fi
+WEDJAT="$(sh "$SKILL_DIR/scripts/ensure.sh" "$SKILLS_ROOT")" || exit 1
+SKILL_DIR="$SKILLS_ROOT/wedjat"
+```
+
+The helper installs a missing shared skill, verifies the local v0.1.2 runner and prints its absolute path. Read `$SKILL_DIR/SKILL.md` and the relevant [workflow](workflows.md) immediately. The check leaves the domain skills unchanged.
+
+Missing components require Python 3.9 or newer and a trusted Wedjat checkout. Export `WEDJAT_SOURCE_DIR` with its absolute path to override the default above. The helper can restore a missing cache from the native executable and verification receipt in `dist/v012/local`. Optional overrides are `WEDJAT_CACHE_DIR` for a private absolute cache path and `WEDJAT_SHA256` for a trusted lowercase platform digest. Report verification failures and preserve conflicting files.
+
+## Manual installation
+
+The standalone skills are distributed separately. Skip the legacy patches for both, including `--integrate all`. If replacing a patched legacy skill, [uninstall the managed integration](#undo-or-update) first. Back up the original skill outside the host’s skill search path before installing its replacement.
+
+To install just the shared Wedjat skill manually, run these commands from a trusted checkout with Python 3.9 or newer. Set `SKILLS` to an existing skills directory recognized by the host.
 
 ```sh
 SKILLS="$HOME/.agents/skills"
@@ -8,24 +30,16 @@ python3 examples/install-skills.py install "$SKILLS" --dry-run
 python3 examples/install-skills.py install "$SKILLS"
 ```
 
-This installs only the shared Wedjat skill. Installation runs offline. The v0.1.2 pin requires a verified local cache. Reload the host’s skills after installation.
-
-## Wedjat-first product concepts
-
-The standalone Wedjat-first `product-concepts` skill completely replaces the legacy skill of the same name. It is distributed separately. Install shared Wedjat as above, without `--integrate product-concepts` or `--integrate all`. If a previous installation added the optional paragraph, [uninstall it](#undo-or-update) first. Back up the original `product-concepts` directory outside the host’s skill search path, then copy the replacement into the vacant location and reload skills.
-
-The installer manages only the shared skill and optional paragraphs. To undo the manual replacement, move the copied skill aside and restore the backup.
-
 ## Optional integrations for existing skills
 
-To keep a legacy `product-concepts` skill, add the small [integration paragraph](#product-concepts) instead of copying the replacement. Choose integrations at installation time. For example, to patch all four existing skills, use these commands in place of the shared-only install.
+For skills without built-in Wedjat support, select legacy patches by name at installation time. For example, alongside the two standalone skills, use these commands in place of the shared-only install.
 
 ```sh
-python3 examples/install-skills.py install "$SKILLS" --integrate all --dry-run
-python3 examples/install-skills.py install "$SKILLS" --integrate all
+python3 examples/install-skills.py install "$SKILLS" --integrate first-use-testing project-personas --dry-run
+python3 examples/install-skills.py install "$SKILLS" --integrate first-use-testing project-personas
 ```
 
-Replace `all` with space-separated names to select a subset. For example, use `--integrate usability-review first-use-testing project-personas` alongside the complete product-concepts replacement. Each selected skill must already have its own regular `SKILL.md` file with matching frontmatter.
+Each selected skill must already have its own regular `SKILL.md` with matching frontmatter. Only use `--integrate all` when all four skills need legacy patches.
 
 The installer appends each selected paragraph below in a marked section. Existing outputs and workflows remain available when Wedjat is unavailable or the user wants only the original output. Reload the host’s skills to discover the new copy. Running the same installation again leaves it unchanged.
 

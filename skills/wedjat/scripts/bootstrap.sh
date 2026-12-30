@@ -9,7 +9,8 @@ die() {
   exit 1
 }
 
-[ "$#" -eq 1 ] || die "usage: bootstrap.sh MAJOR.MINOR.PATCH"
+[ "$#" -eq 1 ] || { [ "$#" -eq 3 ] && [ "$2" = "--local" ] && [ -n "$3" ]; } ||
+  die "usage: bootstrap.sh MAJOR.MINOR.PATCH [--local CHECKOUT]"
 version=$1
 case "$version" in ''|*[!0-9.]*) die "expected a pinned MAJOR.MINOR.PATCH version" ;; esac
 printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
@@ -71,26 +72,31 @@ for path in "$root" "$root/$tag" "$cache" "$receipt"; do
 done
 [ ! -e "$receipt" ] || [ -f "$receipt" ] || die "unsafe cache at $receipt"
 if [ -e "$binary" ] || [ -L "$binary" ]; then use_cache; fi
-case "${WEDJAT_OFFLINE:-0}" in
-  1) die "offline and $asset is missing from $cache" ;;
-  0) ;;
-  *) die "WEDJAT_OFFLINE must be 0 or 1" ;;
-esac
-
-command -v gh >/dev/null 2>&1 || die "install GitHub CLI (gh) and run gh auth login --hostname github.com"
+if [ "$#" -eq 1 ]; then
+  case "${WEDJAT_OFFLINE:-0}" in
+    1) die "offline and $asset is missing from $cache" ;;
+    0) ;;
+    *) die "WEDJAT_OFFLINE must be 0 or 1" ;;
+  esac
+  command -v gh >/dev/null 2>&1 || die "install GitHub CLI (gh) and run gh auth login --hostname github.com"
+fi
 mkdir -p "$cache" || die "cannot write to $cache"
 work=$(mktemp -d "$cache/.download.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
-# Do not echo gh diagnostics. They can contain credentials or signed asset URLs.
-export GH_PROMPT_DISABLED=1
-if ! gh release download "$tag" --repo "$repo" --dir "$work" \
-    --pattern SHA256SUMS --pattern "$asset" >/dev/null 2>&1; then
-  if ! gh auth status --hostname github.com --active >/dev/null 2>&1; then
-    die "could not authenticate to github.com. Check connectivity, run gh auth login --hostname github.com or renew GH_TOKEN."
+if [ "$#" -eq 3 ]; then
+  python3 -I "$(dirname "$0")/local.py" stage "$3" "$work" "$version" "$os" "$arch" >&2
+else
+  # Do not echo gh diagnostics. They can contain credentials or signed asset URLs.
+  export GH_PROMPT_DISABLED=1
+  if ! gh release download "$tag" --repo "$repo" --dir "$work" \
+      --pattern SHA256SUMS --pattern "$asset" >/dev/null 2>&1; then
+    if ! gh auth status --hostname github.com --active >/dev/null 2>&1; then
+      die "could not authenticate to github.com. Check connectivity, run gh auth login --hostname github.com or renew GH_TOKEN."
+    fi
+    die "cannot download $asset. Check Contents read access to private $repo, organization SSO, and that release $tag includes $asset and SHA256SUMS."
   fi
-  die "cannot download $asset. Check Contents read access to private $repo, organization SSO, and that release $tag includes $asset and SHA256SUMS."
 fi
 
 [ -f "$work/SHA256SUMS" ] && [ -f "$work/$asset" ] ||

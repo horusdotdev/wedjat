@@ -41,9 +41,9 @@ Lead the private reply with the [live invitation](operations.md#private-handoff)
 
 ## Usability review
 
-Use one `finding` per actionable observation. Include `severity` (high, medium, low or keep), `heuristic`, `evidence` with verification basis and consequence, `recommendation` and `verify` inside the item's `finding` field. Show the observed state. Keep source references in the domain report if they reveal private context.
+Present the audit directly in Wedjat. Use one `finding` per observation. Include `severity` (high, medium, low or keep), `heuristic`, `evidence` with verification basis and consequence, `recommendation` and `verify` inside the item's `finding` field. Show the observed state. Keep sensitive source references in private audit notes. A separate HTML report is optional.
 
-After selection, use a new `change` item, link its `sourceId` and show matched `before` and `after` variants. Ask whether the observed result addresses the finding. Keep submission, implementation, change approval and permission to merge distinct.
+Share the [private live review](operations.md#private-handoff) and verify [T3 notifications](operations.md#t3-feedback-notifications) for submitted feedback. For each authorized fix, publish a new `change` with `sourceId` set to the original finding ID and matched `before` and `after` variants. Ask whether the result addresses the finding. Keep selection, implementation, change approval and permission to merge distinct.
 
 ## First-use testing
 

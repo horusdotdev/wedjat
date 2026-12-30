@@ -17,9 +17,11 @@ WEDJAT="$(WEDJAT_OFFLINE=1 sh skills/wedjat/scripts/bootstrap.sh 0.1.2)" || exit
 
 See the [Wedjat skill](skills/wedjat/SKILL.md) and [installation guide](docs/release.md#install-a-pinned-release) for verification and checksum pinning.
 
-## Use the Wedjat-first product concepts skill
+## Automatic setup for design and usability reviews
 
-The standalone `product-concepts` skill is a complete replacement for the legacy skill of the same name. Back up the original, install [shared Wedjat](skills/wedjat/references/integrations.md#wedjat-first-product-concepts) without `--integrate product-concepts`, then copy the replacement alongside it. To keep the legacy workflow, use the [optional integration paragraph](skills/wedjat/references/integrations.md#optional-integrations-for-existing-skills) instead.
+The separately distributed `product-concepts` and `usability-review` skills check Wedjat before starting work. Both use the same [local setup helper](skills/wedjat/references/integrations.md#automatic-setup) to install a missing shared skill and verify the runner. Set `WEDJAT_SOURCE_DIR` if the trusted checkout is outside `$HOME/.t3/projects/wedjat`. Skip legacy integration patches for these standalone skills.
+
+Product concepts open with a visual comparison when there are multiple directions. Usability audits present [findings and linked fixes](skills/wedjat/references/workflows.md#usability-review) directly in Wedjat.
 
 ## Build from source
 
