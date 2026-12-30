@@ -1,8 +1,10 @@
+import { createPeerTools, peers } from "../link/client";
+import { withLocalAsset } from "./asset";
 import { spawn } from "node:child_process";
 import { existsSync, openSync, closeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Asset, PublishItem, Command, Result } from "../contracts";
-import type { Session, Wedjat, LocalAsset, LocalItem, FeedbackOptions } from "./api";
+import type { Session, Wedjat, LocalItem, FeedbackOptions } from "./api";
 import { directory, initialize, load, type Details, type Discovery } from "./storage";
 import { version } from "../../package.json";
 
@@ -93,24 +95,23 @@ async function open(id: string): Promise<Session> {
   const call = <C extends Command>(command: C): Promise<Result<C>> => rpc(owner, command);
   const read = (opts: FeedbackOptions = {}) =>
     call({ op: "feedback", since: opts.since, limit: opts.limit });
-  const asset = async (input: LocalAsset): Promise<Asset> => {
-    if (typeof input !== "string" && "id" in input) return input;
-    const path = resolve(typeof input === "string" ? input : input.path);
-    const mime =
-      (typeof input === "string" ? null : input.mime) ?? Bun.file(path).type.split(";")[0];
-    return rpc(owner, { op: "put", path, mime });
-  };
   const prepare = async (item: LocalItem): Promise<PublishItem> => {
     const variants: PublishItem["variants"] = [];
     for (const variant of item.variants) {
       const artifacts: Asset[] = [];
-      for (const source of variant.artifacts) artifacts.push(await asset(source));
+      for (const source of variant.artifacts)
+        artifacts.push(
+          await withLocalAsset(source, (path, mime) =>
+            rpc<Asset>(owner, { op: "put", path, mime }),
+          ),
+        );
       variants.push({ ...variant, artifacts });
     }
     return { ...item, variants };
   };
   return {
     ...details,
+    peers: createPeerTools((body) => rpc(owner, body)),
     invite: (options) => rpc(owner, { op: "invite", options }),
     revoke: (invitation) => rpc(owner, { op: "revoke", invitation }),
     inspect: () => call({ op: "snapshot" }),
@@ -154,4 +155,5 @@ export const wedjat: Wedjat = {
   },
   open,
   resume: open,
+  peers,
 };

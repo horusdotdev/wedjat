@@ -1,15 +1,29 @@
+import ts from "typescript";
 import { execFileSync } from "node:child_process";
 import { renameSync, writeFileSync, readFileSync } from "node:fs";
 
 // Build in the output directory so a failed compile never clobbers the running executable.
 const contracts = readFileSync("src/contracts.ts", "utf8");
-const api = readFileSync("src/runtime/api.ts", "utf8").replace(
-  /^import type [\s\S]*?from ['"][^'"]+['"];?/,
-  "",
-);
+function declarations(file: string, include?: string[]) {
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+  return source.statements
+    .flatMap((stmt) => {
+      if (!ts.isInterfaceDeclaration(stmt) && !ts.isTypeAliasDeclaration(stmt)) return [];
+      if (include && !include.includes(stmt.name.text)) return [];
+      return [stmt.getFullText(source)];
+    })
+    .join("\n");
+}
+const signals = declarations("src/peer/types.ts", [
+  "Signal",
+  "PeerOffer",
+  "PeerAnswer",
+  "PeerStatus",
+]);
+const api = declarations("src/runtime/api.ts");
 writeFileSync(
   "dist/wedjat.d.ts",
-  contracts + "\n" + api + "\nexport declare const wedjat: Wedjat\n",
+  contracts + "\n" + signals + "\n" + api + "\nexport declare const wedjat: Wedjat\n",
 );
 const temporary = "dist/wedjat-" + process.pid;
 execFileSync(

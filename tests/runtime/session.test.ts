@@ -94,6 +94,11 @@ test("standalone scripts share one owner per ID and preserve grants and evidence
     expect(new Set(results).size).toBe(1);
     expect(await authenticate(results[0] + new URL(url).hash)).toBe(401);
     expect(await authenticate(results[0] + new URL(a.url).hash)).toBe(200);
+    const rotated = await run<string>(
+      open("one") + 'await r.revoke(r.url); return (await wedjat.open("one")).url',
+    );
+    expect(await authenticate(rotated)).toBe(200);
+    expect(await authenticate(new URL(rotated).origin + new URL(a.url).hash)).toBe(401);
     expect(await run(open("one") + 'return (await r.history("hero")).length')).toBe(1);
     expect(
       await run(open("one") + "return (await r.feedback.wait({timeout:25})).submissions"),
