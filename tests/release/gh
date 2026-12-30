@@ -1,0 +1,22 @@
+#!/bin/sh
+# Local private-release fixture. Reject an unpinned tag, unexpected repo or broad glob.
+set -eu
+printf '%s\n' "$*" >> "$FIXTURE/calls"
+if [ "$1" = auth ]; then
+  [ "$*" = "auth status --hostname github.com --active" ] && [ "$GH_CASE" != invalid ]
+  exit
+fi
+[ "$1 $2 $3 $4" = "release download v$VERSION --repo" ]
+[ "$5" = github.com/horusdotdev/wedjat ]
+[ "$6" = --dir ]
+[ "$8 $9 ${10} ${11}" = "--pattern SHA256SUMS --pattern $ASSET" ]
+case "$GH_CASE" in
+  invalid|denied)
+    echo "fixture-secret" >&2
+    exit 1 ;;
+  parallel) sleep 0.1 ;;
+esac
+cp "$FIXTURE/release/SHA256SUMS" "$7"
+if [ -f "$FIXTURE/release/$ASSET" ]; then
+  cp "$FIXTURE/release/$ASSET" "$7"
+fi
