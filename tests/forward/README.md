@@ -10,6 +10,21 @@ bun run tests/forward/run.ts --local
 
 This runs both processes locally using the loopback HTTP proxy. Record this result separately from any device test.
 
+## Verification on 2026-12-30
+
+Both the command above and `pnpm run test:forward` passed on macOS arm64 with the production Wedjat 0.1.0 executable (SHA-256 `12914866217db5217f0cea7c5a0ac1c29b8af9049adccd406134f30d6dcc73d2`). Chromium decoded the image, restored the private draft in a fresh tab, and submitted one entry. The owner received the expected note and revision. The same browser document showed the update, retained the earlier note until switching, and displayed it in history afterward. The temporary review directories were removed. The test allows either live notifications or polling to trigger the update.
+
+The two-device check remains pending. Both linked environments answered T3, but this Mac had no matching SSH trust records for either local host name and Tailscale was stopped. No trust or network settings were changed.
+
+## Private HTTP through T3 Desktop
+
+[T3 documents desktop port forwarding](https://t3.codes/docs/remote-access#browser-on-a-remote-environment) separately from agent links. To keep this Mac as owner, the reviewer machine needs an existing T3 Desktop connection to this Mac with the preview tunnel available. The agent link alone does not establish that connection. The preview tools available in this thread cannot select a linked desktop as the browser host.
+
+1. Keep a temporary review running on the owner. Read only the reviewer port from `new URL(review.origin).port`. The automated local rehearsal tears down its owner too quickly for this manual check.
+2. On the reviewer desktop, select the owner environment and forward that port through **Servers** or **Forwarded ports**. Use the resulting localhost address on the reviewer machine. Leave the control socket private.
+3. Check anonymous GETs from that machine with no cookies or invitation. The production loopback baseline was `200` with the Wedjat page at `/`, `401` at `/api/assets/probe`, and `404` at `/control`. Record the machine roles and results. A streamed tab running on the owner cannot establish second-device HTTP reachability.
+4. Remove the forward, stop the owner and remove the temporary home. This probe checks HTTP routing only. The authenticated Playwright driver below uses SSH stdin to deliver its invitation.
+
 ## Existing private SSH route
 
 Use only the authorized linked machine's verified local name. The examples assume the same login name on both machines. Replace the account and project path as appropriate. The absolute path must use plain letters, numbers, underscores, dots, hyphens and slashes.

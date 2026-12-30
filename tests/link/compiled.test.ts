@@ -117,7 +117,8 @@ test("compiled runners preserve two scoped producer sessions, reconnect and deli
         draft: { ...ref, version: 0, request: { text: "Try another", count: 1 } },
       });
       authority.execute(reviewer, { op: "submit", entries: [ref], retryKey: "one" });
-      authority.execute(reviewer, { op: "saveDraft", draft: { ...ref, note: "private" } });
+      const { version } = authority.execute(reviewer, { op: "snapshot" }).drafts[0];
+      authority.execute(reviewer, { op: "saveDraft", draft: { ...ref, version, note: "private" } });
     } finally {
       authority.close();
     }
