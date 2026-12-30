@@ -129,20 +129,6 @@ function writeAccess({ principal, items, drafts, submissions }: Snapshot) {
     visible.has(draft.itemId) && !finalDecision(draft) && !locked.has(targetKey(draft));
 }
 
-function canRecover(snapshot: Snapshot, { edits, batch }: SavedState) {
-  const canWrite = writeAccess(snapshot);
-  return (
-    Array.isArray(edits) &&
-    edits.every(
-      ([key, p]) =>
-        key === targetKey(p.draft) &&
-        canWrite(p.draft) &&
-        (!p.conflict || targetKey(p.conflict) === key),
-    ) &&
-    (!batch || (batch.entries.length > 0 && batch.entries.every(canWrite)))
-  );
-}
-
 // Use the fixed grant scope. Publishing new items must not change the journal.
 function journalKey({ review, principal }: Snapshot) {
   const ids = principal.itemIds && [...new Set(principal.itemIds)].sort();
@@ -163,6 +149,7 @@ function journalKey({ review, principal }: Snapshot) {
 export class Journal {
   private readonly key: string;
   private migrating?: string;
+  private readonly protectedEdits = new Map<string, Pending>();
   private blocked = false;
   available = true;
   constructor(private readonly snapshot: Snapshot) {
@@ -171,7 +158,7 @@ export class Journal {
   matches(snapshot: Snapshot) {
     return this.key === journalKey(snapshot);
   }
-  load(): SavedState {
+  load(canWrite = writeAccess(this.snapshot)): SavedState {
     const { review, principal } = this.snapshot;
     if (!principal.roles.includes("feedback")) return { edits: [] };
     try {
@@ -179,11 +166,25 @@ export class Journal {
       const scoped = sessionStorage.getItem(this.key);
       const raw = scoped ?? sessionStorage.getItem(legacy);
       if (raw) {
-        const state: SavedState = JSON.parse(raw);
-        // Never trim a retry payload or overwrite a partially accessible journal.
-        if (canRecover(this.snapshot, state)) {
+        const { edits, batch }: SavedState = JSON.parse(raw);
+        // Never trim a retry payload or migrate a partially accessible legacy journal.
+        if (
+          Array.isArray(edits) &&
+          edits.every(
+            ([key, p]) =>
+              key === targetKey(p.draft) && (!p.conflict || targetKey(p.conflict) === key),
+          ) &&
+          (!batch || (batch.entries.length > 0 && batch.entries.every(canWrite)))
+        ) {
+          const active: SavedState["edits"] = [];
+          for (const [key, p] of edits) {
+            if (canWrite(p.draft)) active.push([key, p]);
+            else if (!scoped) return { edits: [] };
+            // A decision made while offline can protect just one of several notes.
+            else this.protectedEdits.set(key, p);
+          }
           if (!scoped) this.migrating = legacy;
-          return state;
+          return { edits: active, batch };
         }
         if (scoped) this.blocked = true;
       }
@@ -196,6 +197,10 @@ export class Journal {
   store(state: SavedState) {
     if (this.blocked || !this.snapshot.principal.roles.includes("feedback")) return;
     try {
+      if (this.protectedEdits.size) {
+        for (const [key] of state.edits) this.protectedEdits.delete(key);
+        state = { ...state, edits: [...this.protectedEdits, ...state.edits] };
+      }
       if (!state.batch && !state.edits.length) sessionStorage.removeItem(this.key);
       else sessionStorage.setItem(this.key, JSON.stringify(state));
       if (this.migrating) {
@@ -239,7 +244,7 @@ export class Review {
     this.snapshot = snapshot;
     this.canWrite = writeAccess(snapshot);
     this.journal = journal?.matches(snapshot) ? journal : new Journal(snapshot);
-    const saved = this.journal.load();
+    const saved = this.journal.load(this.canWrite);
     this.batch = saved.batch;
     for (const [key, p] of saved.edits) this.pending.set(key, p);
     this.accept(snapshot);

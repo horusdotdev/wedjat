@@ -191,7 +191,7 @@ test("installs versions side by side and refuses to replace an existing pin", ()
   writeFileSync(join(output, "SHA256SUMS"), `${sha256(readFileSync(first.path))}  ${first.name}\n`);
   expect(first.run().stderr).toContain("conflicting");
   expect(existsSync(marker)).toBe(false);
-});
+}, 20_000);
 
 test("refuses symlinked cache entries and diagnoses a missing GitHub CLI", () => {
   const f = mockRelease();

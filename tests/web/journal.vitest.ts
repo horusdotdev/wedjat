@@ -305,3 +305,29 @@ test("a forbidden submission leaves the session active but an expired session st
   await session.flush(itemKey(second));
   expect(session.revoked).toBe(true);
 });
+
+test("a decision made while offline protects one edit without stranding another", async () => {
+  const locked = { ...feedback, submissions: [approval], drafts: [{ ...approved, dirty: false }] };
+  const hidden = { draft: { ...note(first), note: "Offline before approval" } };
+  new Journal(feedback).store({
+    edits: [
+      [itemKey(first), hidden],
+      [itemKey(second), { draft: note(second) }],
+    ],
+  });
+  const execute = vi.fn(async () => ({
+    ...note(second),
+    author: approved.author,
+    version: 2,
+    updatedAt: 2,
+    dirty: true,
+  }));
+  const session = new Review(locked, execute as Execute);
+  expect(session.journal.available).toBe(true);
+  expect(session.reply(first).note).toBe(approved.note);
+  expect([...session.pending.keys()]).toEqual([itemKey(second)]);
+  await session.flush(itemKey(second));
+  expect(execute).toHaveBeenCalledExactlyOnceWith({ op: "saveDraft", draft: note(second) });
+  expect(new Journal(locked).load().edits).toEqual([]);
+  expect(new Journal(feedback).load().edits).toEqual([[itemKey(first), hidden]]);
+});
