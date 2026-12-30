@@ -91,7 +91,10 @@ async function ensureOwner(id: string) {
 }
 
 async function open(id: string): Promise<Session> {
-  const { owner, details } = await ensureOwner(id);
+  return session(await ensureOwner(id));
+}
+
+function session({ owner, details }: { owner: Discovery; details: Details }): Session {
   const call = <C extends Command>(command: C): Promise<Result<C>> => rpc(owner, command);
   const read = (opts: FeedbackOptions = {}) =>
     call({ op: "feedback", since: opts.since, limit: opts.limit });
@@ -140,7 +143,7 @@ async function open(id: string): Promise<Session> {
     async stop() {
       await rpc(owner, { op: "stop" });
       for (let n = 0; n < 100; n++) {
-        if (readOwner(id)?.key !== owner.key) return;
+        if (readOwner(details.id)?.key !== owner.key) return;
         await Bun.sleep(20);
       }
       throw new Error("Owner shutdown timed out");
@@ -152,6 +155,11 @@ export const wedjat: Wedjat = {
   async create({ id = crypto.randomUUID(), title }) {
     initialize({ id, title });
     return open(id);
+  },
+  async attach(id) {
+    const active = await running(id);
+    if (!active) throw new Error("Review owner is stopped.");
+    return session(active);
   },
   open,
   resume: open,

@@ -5,14 +5,14 @@ description: Publish visual work to a local Wedjat review, share a private revie
 
 # Wedjat
 
-Use one review for related decisions across rounds. The domain workflow supplies the questions and evidence. Keep its requested deliverables. The host handles forwarding, delegation and wake-ups.
+Use one review for related decisions across rounds. The domain workflow supplies the questions and evidence. Keep its requested deliverables. The host handles forwarding and delegation.
 
 ## Start the pinned runner
 
 Set `SKILL_DIR` to the absolute directory containing this file. Keep the current working directory where the evidence paths resolve. Run in the same shell as the commands that follow.
 
 ```sh
-WEDJAT="$(sh "$SKILL_DIR/scripts/bootstrap.sh" 0.1.0)" || exit 1
+WEDJAT="$(sh "$SKILL_DIR/scripts/bootstrap.sh" 0.1.1)" || exit 1
 "$WEDJAT" --version
 "$WEDJAT" types
 "$WEDJAT" docs
@@ -44,11 +44,14 @@ JS
 
 - Save the review ID privately for later turns. Use `await wedjat.open(id)` for an existing review and `await wedjat.resume(id)` after interruption. Check `review.inspect()` before updating. Never select by port or title.
 - Give each independently answerable scope a stable item ID. Match scenario, state, data and target viewport across alternatives. Reuse variant IDs across a flow. See [domain workflows](references/workflows.md) for concepts, audits, first-use tests and persona comparisons.
+- For interactive prototypes, follow the [screen and theme declarations](references/workflows.md#product-concepts) so Wedjat supplies the controls. Remove review-only pickers and preview toolbars from the prototype itself.
 - For distributed work, read [producer coordination](references/producers.md). Keep agent controls, private project context, raw trials and unsubmitted notes off the reviewer route.
 
 ### Give the reviewer a live link
 
-When asked to share, use [private handoff](references/operations.md) and `scripts/reviewer-link.js` to issue a dedicated `review.invite` with the least access the reviewer needs. Leave the review running. Reviewers with feedback access can use **Send feedback** for just the finished items.
+When asked to share, follow [private handoff](references/operations.md) and run `scripts/reviewer-link.js` by path with the least access the reviewer needs. Leave the review running. **Send feedback** sends all ready drafts. To select a subset, hold or right-click it, or use **Choose feedback to send** beside it.
+
+In T3 Code, run the helper from the coordinating thread. It starts a 24-hour watcher for `feedback` and `decide` links. Verify [notification status](references/operations.md#t3-feedback-notifications) before handoff. If you create a custom invitation, start the watcher separately. Resolve any warning or explain that automatic follow-up is unavailable.
 
 In the intended reviewer's private T3 Code thread on the review host, **include a tappable Markdown link in your reply**. Use `http://localhost:<review-port>/` with the exact returned invitation fragment. On mobile, mention that they can long-press the link and choose **Open on this device** for native touch. A file path, `.webloc` shortcut or exported HTML cannot substitute for the live review.
 
@@ -56,7 +59,7 @@ Identify T3 Code by `T3CODE_THREAD_ID` or explicit platform context. This identi
 
 ## Continue from submitted feedback
 
-Read `review.feedback.read({ since })` starting at zero or the last durably processed cursor for this recipient. For bounded waiting use `review.feedback.wait({ since, timeout: 15000 })`. See [delivery and revision handling](references/operations.md) before acknowledging or updating.
+On a T3 notification, use the review ID to connect with `await wedjat.attach(id)`. Read `review.feedback.read({ since })` starting at zero or the last durably processed cursor for this recipient. Continue the requested work without asking the reviewer to repeat their feedback. The watcher never acknowledges submissions. Stop it when the review is complete. For bounded waiting on other hosts use `review.feedback.wait({ since, timeout: 15000 })`. See [delivery and revision handling](references/operations.md#delivery-and-revisions) before acknowledging or updating.
 
 Read only submitted feedback. Check the author, exact revision, scope and changed fields. Only the designated human can make a final decision. A note, request or suggestion grants no approval. Choosing a concept settles direction. Approving a finding selects work. Publish the result as a separate `change` with `sourceId` pointing to the finding and obtain its own decision. Leave unanswered and deferred work open.
 

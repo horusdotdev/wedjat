@@ -73,6 +73,8 @@ export interface Wedjat {
     open(peerId: string): Promise<PeerSession>;
   };
   create(input: { title: string; id?: string }): Promise<Session>;
+  /** Connect only to a running owner. Throws if the review is stopped. */
+  attach(id: string): Promise<Session>;
   open(id: string): Promise<Session>;
   resume(id: string): Promise<Session>;
 }

@@ -21,7 +21,7 @@ Decode the returned JSON string once and use the URL as the destination of a Mar
 
 On T3 mobile, long-press the link in chat and choose **Open on this device** for native touch scrolling. If the preview tunnel is disabled, use the streamed tab. Do not enable network access or publish a tunnel.
 
-For item restrictions or expiry, use this trusted code in `"$WEDJAT" run` with an exported `REVIEW_ID`. Adapt the scope before issuing the invitation.
+For item restrictions or expiry, use this trusted code in `"$WEDJAT" run` with an exported `REVIEW_ID`. Adapt the scope before issuing the invitation. Start the watcher separately for a custom feedback or decision link.
 
 ```js
 const review = await wedjat.open(process.env.REVIEW_ID);
@@ -36,6 +36,22 @@ const link = new URL(
 link.hostname = "localhost";
 return link.href;
 ```
+
+### T3 feedback notifications
+
+Run the link helper by path in the coordinating T3 thread. It uses the inherited `T3CODE_THREAD_ID` and `T3CODE_CLI_PATH` to watch for submissions, including when you select a different private route. View-only links skip this step. The watcher runs in a detached copy of the pinned executable on the review host. Keep that host running. Outside T3, use the host's own wake-up mechanism or read feedback on the next turn.
+
+For a custom invitation or after resuming a review, run the following command in the original thread. Starting twice reuses the active watcher and its expiry. The review stays bound to that thread across expiry and owner restarts until you explicitly stop the watcher.
+
+```sh
+REVIEW_ID="$REVIEW_ID" WEDJAT_WATCH_ACTION=start "$WEDJAT" run "$SKILL_DIR/scripts/watch-feedback.js"
+```
+
+Use the same command with `WEDJAT_WATCH_ACTION=status` before handoff. Expect `active: true` and `expiresAt` in Unix milliseconds. The default lifetime is 24 hours. To change it, set `WEDJAT_WATCH_MS` on first start, from 1000 to 604800000 (seven days). Use `WEDJAT_WATCH_ACTION=stop` from the originating thread or a local terminal outside T3 to cancel notifications without closing the review. Stop the watcher when no further submissions are expected, before changing threads or before uninstalling. A stopped owner ends its watch. Start again after a restart or expiry.
+
+The watcher reads submitted pages and sends the originating thread a fixed notice with just the review ID. Keep IDs free of secrets. It skips submissions already acknowledged by the coordinator. It checks thread status without requesting messages, postpones delivery during active turns or pending questions, stops on a settled or archived thread and retries CLI failures with backoff. End the handoff turn so the watcher can notify you. Avoid leaving a T3 question open because T3 can treat incoming messages as answers.
+
+The private notification cursor survives restarts. A CLI timeout can leave delivery uncertain and produce a repeat notice. Always use the coordinator's own processing checkpoint and deduplicate by submission ID. The watcher never acknowledges or dispatches work. If notification setup fails, check the T3 environment and running owner before retrying. Explain any remaining limitation to the reviewer.
 
 ### Other private routes
 
@@ -107,6 +123,6 @@ await review.publish({
 
 ## Recovery
 
-Use the original owner machine and data directory (`WEDJAT_HOME`, default `~/.wedjat`). `open(id)` and `resume(id)` reconnect or restart the owner. Recheck `origin` and refresh forwarding after a restart. Keep the same review ID, author identities and feedback checkpoints. For hosts requiring a supervised foreground process, use `"$WEDJAT" serve "$REVIEW_ID"` for an existing, stopped review. Never start a competing writer.
+Use the original owner machine and data directory (`WEDJAT_HOME`, default `~/.wedjat`). `attach(id)` connects only to a running owner. `open(id)` and `resume(id)` reconnect or restart the owner. Recheck `origin` and refresh forwarding after a restart. Keep the same review ID, author identities and feedback checkpoints. For hosts requiring a supervised foreground process, use `"$WEDJAT" serve "$REVIEW_ID"` for an existing, stopped review. Never start a competing writer.
 
 If a version conflicts with an active owner, use its matching executable. Before any migration, stop the owner when safe with `await review.stop()` and back up the entire private review directory, including evidence. Preserve the original if compatibility is uncertain.

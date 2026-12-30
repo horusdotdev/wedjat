@@ -28,4 +28,26 @@ const review = await wedjat.open(id);
 if (route === "local") origin = review.origin;
 if (route === "t3") origin = "http://localhost:" + new URL(review.origin).port;
 const invite = await review.invite({ author, access });
+if (
+  access !== "view" &&
+  process.env.T3CODE_THREAD_ID?.trim() &&
+  (route === "t3" || process.env.T3CODE_CLI_PATH)
+) {
+  const { dirname, resolve } = await import("node:path");
+  const script = process.argv[3] && resolve(dirname(process.argv[3]), "watch-feedback.js");
+  if (
+    !script ||
+    !Bun.spawnSync([process.execPath, "run", script], {
+      env: { ...process.env, WEDJAT_WATCH_ACTION: "start" },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+      timeout: 10000,
+    }).success
+  ) {
+    console.error(
+      "Could not confirm T3 feedback notifications. Check watch-feedback.js before handoff.",
+    );
+  }
+}
 return origin + "/" + new URL(invite).hash;
