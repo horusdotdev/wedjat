@@ -88,9 +88,12 @@ test("signed, single-use, time-bound signals and pinned renewal", async () => {
 
 test("unanswered connection reports an actionable bounded failure", async () => {
   const c = client("one", { timeoutMs: 200 });
-  await c.accept(await owner.invite(grant("one")));
+  const answer = await c.accept(await owner.invite(grant("one")));
   await expect(c.ready()).rejects.toThrow("TURN");
   expect(c.status().state).toBe("failed");
+  // The signed answer is still valid, but the remote sockets are gone.
+  await expect(owner.connect(answer)).rejects.toThrow("TURN");
+  expect(owner.status()[0].state).toBe("failed");
 });
 
 test("two scoped producers, durable variant request, cursor and independent revocation", async () => {

@@ -1,5 +1,6 @@
-import { constants, copyFileSync } from "node:fs";
-import { join } from "node:path";
+import { constants, copyFileSync, linkSync, unlinkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
 import type { Asset, Command, Failure, Result } from "../contracts.ts";
 import { Link, type Packet } from "./link.ts";
 import { digest, identity, offerHash, read, save, signed, validate } from "./state.ts";
@@ -157,7 +158,15 @@ export class PeerClient {
         this.options.onProgress?.("download", stage.offset, meta.size);
       }
       const file = await stage.verify(link.abort.signal);
-      copyFileSync(file.path, destination, constants.COPYFILE_EXCL);
+      // Even across filesystems a crash cannot leave a partial destination.
+      // Link a complete private copy without replacing an existing local file.
+      const temp = join(dirname(destination), ".wedjat-" + randomUUID());
+      copyFileSync(file.path, temp, constants.COPYFILE_EXCL);
+      try {
+        linkSync(temp, destination);
+      } finally {
+        unlinkSync(temp);
+      }
     });
   }
 }
