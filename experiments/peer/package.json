@@ -1,0 +1,9 @@
+{
+  "name": "wedjat-peer-probe",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "jose": "6.1.3",
+    "werift": "0.29.5"
+  }
+}
