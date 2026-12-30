@@ -316,15 +316,14 @@ progress::-moz-progress-bar {
 .overview-link {
   margin-top: 10px;
 }
-.press.review-screens {
+.overview-navigation .press.review-screens {
   align-self: center;
   color: var(--paper);
   background: var(--ink);
   min-height: 44px;
   padding-inline: 20px;
-  margin: 8px 0 12px;
 }
-.press.review-screens[data-hovered] {
+.overview-navigation .press.review-screens[data-hovered] {
   background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
 .queue-item:focus-visible {

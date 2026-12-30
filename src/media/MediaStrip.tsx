@@ -42,7 +42,11 @@ function Comparison(props: MediaStripProps) {
   const trigger = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [sizes, setSizes] = useState(new Map<string, Size>());
-  const first = variants.find(ready)?.artifacts[0];
+  // A sibling still may be a 2x/3x capture. Never use its pixel dimensions
+  // as the CSS viewport of a live overview.
+  const liveOverview =
+    kind === "overview" && variants.some((v) => v.artifacts[0]?.mime === "text/html");
+  const first = liveOverview ? undefined : variants.find(ready)?.artifacts[0];
   const natural = first && sizes.get(first.id);
   function rememberSize(id: string, size: Size) {
     if (size.width && size.height)
@@ -65,7 +69,7 @@ function Comparison(props: MediaStripProps) {
   const { controls, register, recentScreens, theme } = usePreviewControls(scope.theme);
   const assets = variants.map((variant, i) => variant.artifacts[frames[i] ?? 0]?.id);
   const comparisonControls = controls(assets);
-  const { root, track, index, layout, scrollable, show, storyboard } = useStrip(
+  const { root, track, navigation, index, layout, scrollable, show, storyboard } = useStrip(
     props,
     target,
     expanded,
@@ -187,6 +191,25 @@ function Comparison(props: MediaStripProps) {
     </div>
   );
 
+  const pagination = scrollable && (
+    <div className="media-pages">
+      {count <= 7
+        ? variants.map((variant, i) => (
+            <button
+              type="button"
+              key={variant.id}
+              aria-current={index === i}
+              aria-label={"Show " + label(variant)}
+              aria-description={suggestion?.choices.includes(variant.id) ? "Suggested" : undefined}
+              onClick={() => show(i, true)}
+            >
+              {suggestion?.choices.includes(variant.id) ? <Sparkles /> : <span />}
+            </button>
+          ))
+        : switcher}
+    </div>
+  );
+
   return (
     <div ref={root} className="media-area">
       <dialog
@@ -255,7 +278,9 @@ function Comparison(props: MediaStripProps) {
             </div>
           </div>
         )}
-        {expanded || scrollable ? controls([assets[index]]) : comparisonControls}
+        {/* The walkthrough opens directly on the product. State and theme
+            shortcuts remain available in the expanded viewer. */}
+        {!overview && (expanded || scrollable ? controls([assets[index]]) : comparisonControls)}
         <div
           ref={track}
           className={overview ? "media-track overview-track" : "media-track"}
@@ -300,7 +325,13 @@ function Comparison(props: MediaStripProps) {
                 className="media-card"
                 role="group"
                 aria-label={name}
-                aria-description={suggested ? "Suggested" : undefined}
+                aria-description={
+                  overview && asset?.mime === "text/html"
+                    ? "Interactive"
+                    : suggested
+                      ? "Suggested"
+                      : undefined
+                }
                 data-suggested={suggested}
                 hidden={expanded && !viewing}
                 style={!expanded ? { width: layout.card } : undefined}
@@ -416,25 +447,13 @@ function Comparison(props: MediaStripProps) {
             );
           })}
         </div>
-        {scrollable && (
-          <div className="media-pages">
-            {count <= 7
-              ? variants.map((variant, i) => (
-                  <button
-                    type="button"
-                    key={variant.id}
-                    aria-current={index === i}
-                    aria-label={"Show " + label(variant)}
-                    aria-description={
-                      suggestion?.choices.includes(variant.id) ? "Suggested" : undefined
-                    }
-                    onClick={() => show(i, true)}
-                  >
-                    {suggestion?.choices.includes(variant.id) ? <Sparkles /> : <span />}
-                  </button>
-                ))
-              : switcher}
+        {overview ? (
+          <div ref={navigation} className="overview-navigation">
+            {pagination}
+            {props.overviewAction}
           </div>
+        ) : (
+          pagination
         )}
       </dialog>
     </div>

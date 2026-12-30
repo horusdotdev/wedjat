@@ -75,9 +75,12 @@ For a self-contained prototype use a dedicated directory containing index.html
 as the artifact. The publisher packages local assets into a single HTML file.
 
 For a walkthrough the coordinator can publish one kind:'overview' item.
-Use question for the introduction. Give each variant a description and one
-still image (PNG, JPEG, WebP or AVIF). The overview opens first and accepts
-general notes only. Publish each product screen as a separate review item.
+Use question for the introduction. Give each direction a description and
+one ready artifact. Prefer a working HTML prototype. For static concepts
+use a PNG, JPEG, WebP or AVIF still. Let people try the interaction as
+soon as it opens. Any brief demonstration should yield to user input and
+respect reduced motion. The overview opens first and accepts general
+notes only. Publish each product screen as a separate review item.
 Reserve Preview for states within that screen, such as a Customize tab.
 
 For a remote producer, send a private offer from r.peers.invite({author,

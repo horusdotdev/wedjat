@@ -16,7 +16,7 @@ WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
 "$WEDJAT" run examples/project-personas.js
 ```
 
-The [concept review](product-concepts.js) starts with two illustrated ways to share a journey. Send an optional overall note before choosing **Review screens**. The journey summary asks which label fits, and a separate sharing sheet asks what the recipient will get. Try the [private demo](../README.md#try-a-review) to open the review and read feedback.
+The [concept review](product-concepts.js) opens two [working walkthroughs](assets/walkthrough.html). **Share trip** starts with the itinerary selected. **Send a ticket** starts with Nico’s ticket. Each sheet opens once after a short pause. With reduced motion or early input, open it manually. Switch the selection, edit the message and go back to try again. Send an optional overall note before choosing **Review screens**. The journey summary asks which label fits, and a separate sharing sheet asks what the recipient will get. Try the [private demo](../README.md#try-a-review) to open the review and read feedback.
 
 The audit asks whether to address an issue. The first-use debrief illustrates how to report a prediction without claiming completion. The persona example asks two independent questions. In the first scenario, Wedjat highlights the suggested option. Open the separate suggestion button to read the rationale.
 
@@ -49,7 +49,7 @@ After all attempts, share the [separate debrief](first-use-testing.js) only with
 
 ## Try an interactive prototype
 
-This [publisher](interactive.js) opens just the [sharing sheet](assets/share.html) as a standalone proposal in v0.1.3. Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
+This [publisher](interactive.js) opens just the [sharing sheet](assets/share.html) as a standalone proposal in v0.1.4. Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
 
 ```sh
 WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
@@ -129,7 +129,7 @@ JS
 
 ## Coordinate a remote producer
 
-This transport rehearsal publishes only the journey summary and reserves its second variant for a producer. In a review for people, the coordinator can publish the overview once the stills are ready. Use the same version on both hosts and check that `"$WEDJAT" types` exposes the peer API. Each host needs the example files and a fresh private directory for signals. For a one-machine rehearsal, export `WEDJAT_PEER_LOOPBACK=1` before creating the review, use one shared private signal directory and run all steps in order. A rehearsal does not test independent networks.
+This transport rehearsal publishes only the journey summary and reserves its second variant for a producer. In a review for people, the coordinator can publish the overview once each working prototype or still is ready. Use the same version on both hosts and check that `"$WEDJAT" types` exposes the peer API. Each host needs the example files and a fresh private directory for signals. For a one-machine rehearsal, export `WEDJAT_PEER_LOOPBACK=1` before creating the review, use one shared private signal directory and run all steps in order. A rehearsal does not test independent networks.
 
 ```sh
 # Coordinator

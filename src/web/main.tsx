@@ -418,16 +418,19 @@ function ReviewPage({ session }: { session: Review }) {
               activeId={active}
               onActive={activate}
               onChoose={canDecide && item.kind === "concept" ? choose : undefined}
+              overviewAction={
+                overview &&
+                firstScreen && (
+                  <Press className="review-screens" onPress={() => go(firstScreen)}>
+                    Review screens <ArrowRight />
+                  </Press>
+                )
+              }
             />
           ) : (
             <p className="muted">No preview attached</p>
           )}
         </section>
-        {overview && firstScreen && (
-          <Press className="review-screens" onPress={() => go(firstScreen)}>
-            Review screens <ArrowRight />
-          </Press>
-        )}
         {canDecide && !overview && item.kind !== "concept" && (
           <div className="decisions" role="group" aria-label="Decision">
             <Press

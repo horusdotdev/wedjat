@@ -10,7 +10,7 @@ Wedjat is a place for people to judge visual work and for agents to act on submi
 
 **Item** — A unit of review with its own identity, evidence, revisions and feedback. Each distinct product screen or placement has its own item and question.
 
-**Overview** — An optional opening item published by the coordinator. It introduces the directions with a still and a short explanation for each. Reviewers can send a general note before visiting any screen. The overview takes no decisions, requests or per-variant feedback.
+**Overview** — An optional opening item published by the coordinator. It introduces the directions with a working HTML prototype or still and a short explanation for each. Reviewers can send a general note before visiting any screen. The overview takes no decisions, requests or per-variant feedback.
 
 **Preview state** — A view reachable through controls within one product screen, such as Looks or Customize in an editor. The editor and the profile displaying its result are separate items.
 

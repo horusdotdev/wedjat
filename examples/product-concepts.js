@@ -31,29 +31,47 @@ if (process.env.WAIT_FOR_PRODUCER === "1") {
   return { id: review.id, origin: review.origin, revision: items[0].revision };
 }
 
-const { items } = await review.publish([
-  {
-    id: "sharing",
-    kind: "overview",
-    title: "Two ways to share a journey",
-    question: "One person booked for two. What should sharing make easy?",
-    variants: directions,
-  },
-  journey,
-  {
-    id: "share-sheet",
-    kind: "proposal",
-    section: "Departure",
-    title: "Sharing sheet",
-    question: "Is it clear what the recipient will get?",
-    scope: { locale: "en", width: 375, height: 500, sheet: "Share" },
-    variants: [
-      { id: "picker", title: "Choose what to send", artifacts: ["examples/assets/share.html"] },
-    ],
-  },
-]);
-return {
-  id: review.id,
-  origin: review.origin,
-  revision: items.find((item) => item.id === journey.id).revision,
-};
+// Render the same walkthrough with a different default in each direction.
+// Only the two local HTML files are staged. Published artifacts belong to the review.
+const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+const { tmpdir } = await import("node:os");
+const { join } = await import("node:path");
+const template = await readFile("examples/assets/walkthrough.html", "utf8");
+const directory = await mkdtemp(join(tmpdir(), "wedjat-sharing-"));
+try {
+  const previews = [];
+  for (const { id, title, description } of directions) {
+    const path = join(directory, id + ".html");
+    await writeFile(path, template.replace('data-start="trip"', 'data-start="' + id + '"'));
+    previews.push({ id, title, description, artifacts: [path] });
+  }
+  const { items } = await review.publish([
+    {
+      id: "sharing",
+      kind: "overview",
+      title: "Two ways to share a journey",
+      question: "One person booked for two. What should sharing make easy?",
+      scope: { width: 375, height: 500 },
+      variants: previews,
+    },
+    journey,
+    {
+      id: "share-sheet",
+      kind: "proposal",
+      section: "Departure",
+      title: "Sharing sheet",
+      question: "Is it clear what the recipient will get?",
+      scope: { locale: "en", width: 375, height: 500, sheet: "Share" },
+      variants: [
+        { id: "picker", title: "Choose what to send", artifacts: ["examples/assets/share.html"] },
+      ],
+    },
+  ]);
+  return {
+    id: review.id,
+    origin: review.origin,
+    revision: items.find((item) => item.id === journey.id).revision,
+  };
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}

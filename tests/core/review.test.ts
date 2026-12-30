@@ -44,13 +44,24 @@ function error(fn: () => unknown, status: number) {
 describe("review overview", () => {
   function overview(): PublishItem {
     const still = owner.putAsset(agent, new Uint8Array([1]), "image/png");
+    const preview = owner.putAsset(
+      agent,
+      Buffer.from("<button>Try a preset</button>"),
+      "text/html",
+    );
     return {
       id: "intro",
       title: "From avatar to profile",
       kind: "overview",
       variants: [
         { id: "parts", title: "Parts", description: "Start with a shape.", artifacts: [still] },
-        { id: "looks", title: "Looks", description: "Try a preset.", artifacts: [still] },
+        {
+          id: "looks",
+          title: "Looks",
+          description: "Try a preset.",
+          status: "ready",
+          artifacts: [preview],
+        },
       ],
     };
   }
@@ -97,12 +108,26 @@ describe("review overview", () => {
     expect(items.map((item) => item.id)).toEqual(["editor"]);
     expect(drafts.map((d) => d.itemId)).toEqual(["editor"]);
     expect(submissions[0].entries.map((e) => e.itemId)).toEqual(["editor"]);
-    error(() => owner.asset(scoped, intro.variants[0].artifacts[0].id), 404);
+    for (const variant of intro.variants)
+      error(() => owner.asset(scoped, variant.artifacts[0].id), 404);
     error(() => owner.execute(scoped, { op: "history", itemId: "intro" }), 403);
     error(() => edit("intro", { note: "Hidden" }, 1, 1, scoped), 403);
   });
 
-  test("one stable overview per review and one described still per direction", () => {
+  test("a coordinator can replace a still with HTML without changing earlier revisions", () => {
+    const intro = overview();
+    const [still, preview] = intro.variants;
+    publish({ ...intro, variants: [still] });
+    const replacement = { ...still, artifacts: preview.artifacts };
+    publish({ ...intro, parent: 1, variants: [replacement] });
+    const history = owner.execute(human, { op: "history", itemId: intro.id });
+    expect(history[0].variants).toMatchObject([replacement]);
+    expect(history[1].variants).toMatchObject([still]);
+    const html = owner.asset(human, preview.artifacts[0].id);
+    expect(readFileSync(html.path, "utf8")).toBe("<button>Try a preset</button>");
+  });
+
+  test("one stable overview per review and one described ready preview per direction", () => {
     const intro = overview();
     const first = intro.variants[0];
     const video = owner.putAsset(agent, new Uint8Array([2]), "video/mp4");
@@ -113,7 +138,11 @@ describe("review overview", () => {
       { description: undefined },
       { description: "   " },
       { artifacts: [] },
-      { artifacts: [asset] },
+      { description: undefined, artifacts: [asset] },
+      { artifacts: [asset, ...first.artifacts] },
+      { artifacts: [asset, asset] },
+      { status: "pending" as const, artifacts: [asset] },
+      { status: "failed" as const, artifacts: [asset] },
       { artifacts: [video] },
       { artifacts: [...first.artifacts, ...first.artifacts] },
       { status: "pending" as const },
@@ -122,6 +151,7 @@ describe("review overview", () => {
     }
     expect(snapshot().items).toHaveLength(0);
     error(() => owner.asset(human, first.artifacts[0].id), 404);
+    error(() => owner.asset(human, asset.id), 404);
     publish(intro, proposal("editor"));
     error(() => publish(second), 400);
     error(() => publish({ ...intro, id: "editor", parent: 1 }), 400);

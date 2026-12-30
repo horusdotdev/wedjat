@@ -216,10 +216,24 @@
 }
 .overview-track {
   align-items: flex-start;
-  max-height: 100%;
+  min-height: 0;
+  flex-shrink: 1;
 }
-.overview-track[data-scrollable="true"] {
-  max-height: calc(100% - 44px);
+.overview-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  flex: none;
+  max-width: 100%;
+  padding: 4px 0 8px;
+}
+.overview-navigation:empty {
+  display: none;
+}
+.overview-navigation .media-pages {
+  margin: 0;
 }
 .overview-track .media-card {
   max-height: 100%;
@@ -233,6 +247,7 @@
 .overview-track .media-caption {
   width: 100%;
   height: auto;
+  margin-top: 2px;
   justify-content: space-between;
 }
 .overview-track h2 {

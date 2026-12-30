@@ -4,7 +4,7 @@ Read `"$WEDJAT" docs operations` for publication, private handoff and submission
 
 ## Assign the comparison
 
-Assign producers to detail items only. Give each producer the review ID, item ID, assigned variant ID, target scope, matched scenario and evidence requirements. For a concept overview (see `"$WEDJAT" docs product-concepts`), collect one representative still and a short explanation per direction. Only the coordinator publishes the overview once the stills are ready.
+Assign producers to detail items only. Give each producer the review ID, item ID, assigned variant ID, target scope, matched scenario and evidence requirements. For a concept overview (see `"$WEDJAT" docs product-concepts`), collect one working HTML prototype and a short explanation per direction. Reuse an existing prototype when possible. For static designs, collect a representative still. Only the coordinator publishes the overview once each direction is ready.
 
 Share only necessary project context. Reserve expected detail variants with `status: "pending", artifacts: []`. Omit `producer` on an unclaimed slot. If work fails, keep the slot visible as `failed`. Leave ready siblings alone.
 

@@ -49,7 +49,13 @@ const publisher = (actor: Principal) =>
 const unique = (items: string[]) => {
   if (items.length !== new Set(items).size) fail("Duplicate identifier.");
 };
-const overviewImages = new Set(["image/png", "image/jpeg", "image/webp", "image/avif"]);
+const overviewFormats = new Set([
+  "text/html",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/avif",
+]);
 function checkOverview(item: Item) {
   if (item.suggestion || item.finding || item.sourceId)
     fail("Put suggestions, findings and linked changes on the detail screens.");
@@ -58,9 +64,11 @@ function checkOverview(item: Item) {
     if (
       (variant.status && variant.status !== "ready") ||
       variant.artifacts.length !== 1 ||
-      !overviewImages.has(variant.artifacts[0].mime)
+      !overviewFormats.has(variant.artifacts[0].mime)
     )
-      fail("Each overview variant needs one ready still image (PNG, JPEG, WebP or AVIF).");
+      fail(
+        "Each overview variant needs one ready HTML prototype or PNG, JPEG, WebP or AVIF still.",
+      );
   }
 }
 function ensureScope(actor: Principal, itemId: string) {

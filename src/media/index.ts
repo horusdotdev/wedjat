@@ -1,4 +1,5 @@
 import type { Item } from "../contracts";
+import type { ReactNode } from "react";
 
 export interface MediaStripProps {
   item: Item;
@@ -7,6 +8,7 @@ export interface MediaStripProps {
   assetUrl: (assetId: string) => string;
   activeId?: string;
   onActive: (variantId: string) => void;
+  overviewAction?: ReactNode;
 }
 
 export { default } from "./MediaStrip";

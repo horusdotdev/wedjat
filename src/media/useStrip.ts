@@ -13,14 +13,14 @@ function align(track: HTMLElement, index: number, smooth = false) {
   });
 }
 
-// Make space for a heading and four lines of explanation under each still.
-// A narrow screenshot shouldn't force the caption into a phone-width column.
+// Keep the full viewport visible with enough room for the heading and a
+// short explanation. Longer text scrolls independently within each card.
 function overviewLayout(room: Size, target: Size, count: number) {
   const gap = 32;
   const even = room.width / count - gap;
   const fits = count === 1 || even >= 268;
   const limit = Math.max(1, fits ? even : room.width - gap);
-  const height = Math.max(96, room.height - 156 - (fits ? 0 : 36));
+  const height = Math.max(96, room.height - 122);
   const ratio = target.width / target.height;
   const width = Math.min(limit, height * ratio, Math.max(260, target.width));
   const card = Math.min(limit, Math.max(340, width));
@@ -35,6 +35,8 @@ export function useStrip(
 ) {
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
+  const navigation = useRef<HTMLDivElement>(null);
+  const [navigationHeight, setNavigationHeight] = useState(0);
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const [last, setLast] = useState(choices[0]);
   const index = Math.max(
@@ -46,7 +48,7 @@ export function useStrip(
   const overview = kind === "overview";
   // Keep the strip centered while swiping between interactive and static cards.
   const layout = overview
-    ? overviewLayout(room, target, count)
+    ? overviewLayout({ ...room, height: room.height - navigationHeight }, target, count)
     : compareLayout(
         { width: room.width, height: room.height - (hasControls ? 52 : 0) },
         target,
@@ -67,6 +69,14 @@ export function useStrip(
     setLast(variant.id);
     onActive(variant.id);
   }
+
+  useLayoutEffect(() => {
+    const node = navigation.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => setNavigationHeight(node.offsetHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [expanded]);
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -168,5 +178,5 @@ export function useStrip(
       row.removeEventListener("wheel", wheel);
     };
   }, [scrollable, layout.card, layout.gap, overview]);
-  return { root, track, index, layout, scrollable, show, storyboard };
+  return { root, track, navigation, index, layout, scrollable, show, storyboard };
 }

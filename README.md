@@ -51,7 +51,7 @@ await writeFile(process.env.INVITE_DIR + "/link.txt", review.url, { mode: 0o600,
 JS
 ```
 
-Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Compare **Share trip** and **Send a ticket** at your own pace. You can send a general note right away or skip straight to **Review screens**. Choose a label on **Journey summary**, then try **Trip details** and **Ticket** on the separate **Sharing sheet**.
+Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Try **Share trip** and **Send a ticket** in the opening walkthrough. Each opens a working sheet with a different selection. Switch tabs, type a message or go back to the journey. With reduced motion, tap each action to open its sheet. You can send a general note right away or skip straight to **Review screens**. Choose a label on **Journey summary**, then try **Trip details** and **Ticket** on the separate **Sharing sheet**.
 
 **Send feedback** sends all ready drafts across the review in one tap. To send a subset, press and hold or right-click **Send feedback**, or use **Choose feedback to send** beside it. Uncheck the drafts you want to keep private, then confirm.
 

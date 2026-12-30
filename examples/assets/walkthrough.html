@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="wedjat-theme" content="light dark" />
+    <title>Share your journey</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #eff3f0;
+        --ink: #103735;
+        --card: white;
+        --accent: #006556;
+        --line: #abc8bd;
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --paper: #10241f;
+        --ink: #f1f5ec;
+        --card: #1d3831;
+        --accent: #94e5c4;
+        --line: #618679;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      main,
+      article {
+        padding: 20px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 26px;
+      }
+      p {
+        margin: 6px 0;
+      }
+      section {
+        margin: 22px 0;
+        background: var(--card);
+        border-radius: 18px;
+        padding: 20px;
+      }
+      .stop {
+        display: flex;
+        justify-content: space-between;
+        font-size: 20px;
+      }
+      .direct {
+        margin: 0 0 0 5px;
+        padding: 18px;
+        border-left: 2px solid var(--accent);
+      }
+      .seats {
+        border-top: 1px dashed var(--line);
+        margin-top: 22px;
+        padding-top: 22px;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: transparent;
+      }
+      button {
+        font-weight: 650;
+        cursor: pointer;
+      }
+      #open,
+      button[aria-pressed="true"] {
+        background: var(--accent);
+        color: var(--paper);
+        border-color: var(--accent);
+      }
+      #open,
+      input {
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #back {
+        padding: 4px 0;
+        color: var(--accent);
+        border: none;
+        margin-bottom: 12px;
+      }
+      article {
+        background: var(--card);
+        min-height: 100vh;
+        box-sizing: border-box;
+      }
+      .options {
+        display: flex;
+        gap: 8px;
+        margin: 18px 0;
+      }
+      .options button {
+        flex: 1;
+      }
+      .summary {
+        min-height: 116px;
+      }
+      input {
+        margin-top: 6px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        article {
+          animation: reveal 340ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        @keyframes reveal {
+          from {
+            transform: translateY(36px);
+            opacity: 0;
+          }
+        }
+      }
+    </style>
+  </head>
+  <body data-start="trip">
+    <main>
+      <h1>Your journey</h1>
+      <p>Friday 12 June · 2 passengers</p>
+      <section>
+        <strong class="stop">Sevilla <span>08:20</span></strong>
+        <p class="direct">Direct · 2 h 42 min</p>
+        <strong class="stop">Madrid <span>11:02</span></strong>
+        <p class="seats">Coach 4 · Seats 12A and 12B</p>
+      </section>
+      <button id="open">Share trip</button>
+    </main>
+    <article hidden>
+      <button id="back">← Your journey</button>
+      <h1>What will you send?</h1>
+      <div class="options">
+        <button id="trip">Trip details</button>
+        <button id="ticket">Ticket</button>
+      </div>
+      <div class="summary">
+        <p><strong>Arrives in Madrid at 11:02</strong></p>
+        <p>Includes the route and times only. Your tickets stay private.</p>
+      </div>
+      <div class="summary" hidden>
+        <p><strong>Nico’s ticket · Coach 4 · Seat 12B</strong></p>
+        <p>Includes the boarding code for this seat. Your ticket stays private.</p>
+      </div>
+      <label>Add a message<input placeholder="See you there!" maxlength="80" /></label>
+    </article>
+    <script>
+      const start = document.body.dataset.start;
+      const journey = document.querySelector("main");
+      const sheet = document.querySelector("article");
+      const action = document.querySelector("#open");
+      if (start === "ticket") action.textContent = "Send a ticket";
+      const choices = document.querySelectorAll(".options button");
+      const summaries = document.querySelectorAll(".summary");
+      function choose(id) {
+        choices.forEach((button, index) => {
+          button.setAttribute("aria-pressed", String(button.id === id));
+          summaries[index].hidden = button.id !== id;
+        });
+      }
+      choose(start);
+      choices.forEach((button) => button.addEventListener("click", () => choose(button.id)));
+      function showSheet() {
+        journey.hidden = true;
+        sheet.hidden = false;
+      }
+      action.addEventListener("click", showSheet);
+      document.querySelector("#back").addEventListener("click", () => {
+        sheet.hidden = true;
+        journey.hidden = false;
+      });
+
+      // Demonstrate the default once. Any interaction takes precedence.
+      const motion = matchMedia("(prefers-reduced-motion: reduce)");
+      if (!motion.matches) {
+        const timer = setTimeout(showSheet, 1200);
+        const cancel = () => clearTimeout(timer);
+        for (const event of ["pointerdown", "focus", "keydown", "click"]) {
+          action.addEventListener(event, cancel);
+        }
+        motion.addEventListener("change", cancel);
+      }
+    </script>
+  </body>
+</html>

@@ -30,7 +30,7 @@ export interface Scope {
 export interface Variant {
   id: string;
   title: string;
-  /** Explain the direction. Each overview variant requires this and one PNG, JPEG, WebP or AVIF still. */
+  /** Explain the direction. Each overview variant requires this and exactly one ready HTML prototype or PNG, JPEG, WebP or AVIF still. */
   description?: string;
   artifacts: Asset[];
   role?: "before" | "after" | "option";

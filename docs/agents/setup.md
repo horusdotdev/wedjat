@@ -15,6 +15,6 @@ export WEDJAT
 "$WEDJAT" docs
 ```
 
-Setup verifies the pinned v0.1.3 runner. It can reuse a verified cache, restore a missing binary from the checkout’s native build or build and verify it locally. If an existing checkout needs dependencies, run `(cd "$WEDJAT_SOURCE_DIR" && vp install --frozen-lockfile)` automatically, then repeat setup. For an integrity failure, preserve conflicting files and report the error. No skill installation, GitHub login or published release is required.
+Setup verifies the pinned v0.1.4 runner. It can reuse a verified cache, restore a missing binary from the checkout’s native build or build and verify it locally. If an existing checkout needs dependencies, run `(cd "$WEDJAT_SOURCE_DIR" && vp install --frozen-lockfile)` automatically, then repeat setup. For an integrity failure, preserve conflicting files and report the error. No skill installation, GitHub login or published release is required.
 
 Read `"$WEDJAT" docs operations` for publication, private links and feedback, then `"$WEDJAT" docs <topic>` for your task. Choose [product-concepts](product-concepts.md), [usability-review](usability-review.md), [first-use-testing](first-use-testing.md), [project-personas](project-personas.md) or [producers](producers.md) for distributed work. The [operations guide](operations.md) also covers recovery. For exact API signatures run `"$WEDJAT" types`.
