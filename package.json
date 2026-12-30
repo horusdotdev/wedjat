@@ -1,0 +1,40 @@
+{
+  "name": "wedjat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.1.2",
+  "scripts": {
+    "build": "vp build && bun run src/runtime/build.ts",
+    "build:web": "vp build",
+    "typecheck": "tsc --noEmit",
+    "check": "vp check && pnpm run typecheck",
+    "test": "vp test run",
+    "test:runtime": "bun test tests/runtime",
+    "test:portable": "bun run experiments/portable/smoke.ts"
+  },
+  "dependencies": {
+    "@nkzw/fate": "3.10.0",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.6",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.5.0",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+    "vite-plus": "1.11.1",
+    "vitest": "5.1.2"
+  }
+}
