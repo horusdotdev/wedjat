@@ -1,0 +1,42 @@
+import { expect, type Page } from "@playwright/test";
+import type { Producer } from "./producer";
+
+export const note = (page: Page) => page.getByRole("textbox", { name: /note/i });
+export const queue = (page: Page) => page.getByRole("navigation", { name: "Review items" });
+export const select = (page: Page, title: string) =>
+  queue(page).getByRole("button", { name: title }).click();
+export const saved = (page: Page) => expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+export async function preview(page: Page, count: number) {
+  await page.getByRole("button", { name: /Send feedback/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Send feedback" });
+  await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(count);
+  return sheet;
+}
+
+export async function send(page: Page, count: number, loseReceipt?: Producer) {
+  await expect(
+    page.getByRole("button", { name: "Send feedback · " + count, exact: true }),
+  ).toBeEnabled();
+  const sheet = await preview(page, count);
+  loseReceipt?.proxy.dropNextReceipt();
+  await sheet
+    .getByRole("button", {
+      name: "Send " + count + (count === 1 ? " change" : " changes"),
+      exact: true,
+    })
+    .click();
+  if (loseReceipt) {
+    await expect.poll(() => loseReceipt.proxy.interrupted).toBe(true);
+    const first = await loseReceipt.read();
+    expect(first.submissions).toHaveLength(1);
+    await sheet.getByRole("button", { name: "Retry delivery" }).click();
+    await expect(sheet).toBeHidden();
+    expect(loseReceipt.proxy.interrupted).toBe(false);
+    expect((await loseReceipt.read()).submissions.map((s) => s.id)).toEqual([
+      first.submissions[0].id,
+    ]);
+  }
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "Sent " + count + " ·" })).toBeVisible();
+}

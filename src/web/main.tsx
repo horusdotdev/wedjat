@@ -1,0 +1,602 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  AlertCircle,
+  CalendarClock,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Ellipsis,
+  Eye,
+  GitFork,
+  History as HistoryIcon,
+  Layers,
+  ListFilter,
+  Menu,
+  MessageSquare,
+  Moon,
+  Send,
+  Sparkles,
+  Sun,
+  X,
+} from "lucide-react";
+import type { Item } from "../contracts";
+import { assetUrl, execute, initialize, subscribe } from "../fate/browser";
+import MediaStrip from "../media";
+import { Press, Sheet } from "./controls";
+import {
+  Bulk,
+  type BulkAction,
+  FeedbackSheet,
+  Flow,
+  History,
+  Mix,
+  Recovery,
+  Request,
+  Revisions,
+} from "./dialogs";
+import { FilterForm, filtered, type Filters, Queue } from "./queue";
+import { context, describe, humanError, itemKey, ready, Review } from "./review";
+import "./styles.css";
+
+type Panel =
+  | "queue"
+  | "filters"
+  | "options"
+  | "request"
+  | "submit"
+  | "history"
+  | "revisions"
+  | "recover"
+  | "details"
+  | "mix"
+  | "flow"
+  | "bulk";
+type BulkConfig = { action: BulkAction; items: Item[]; choice?: string };
+function initialTheme() {
+  try {
+    const saved = localStorage.getItem("wedjat:theme");
+    if (saved) return saved === "dark";
+  } catch {}
+  return matchMedia("(prefers-color-scheme: dark)").matches;
+}
+function bookmark(session: Review) {
+  return (
+    "wedjat:position:" +
+    JSON.stringify([session.snapshot.review.id, session.snapshot.principal.author])
+  );
+}
+
+function ReviewPage({ session }: { session: Review }) {
+  useSyncExternalStore(session.subscribe, session.revision);
+  const { review, principal, items } = session.snapshot;
+  const [dark, setDark] = useState(initialTheme);
+  const [panel, setPanel] = useState<Panel>();
+  const [filters, setFilters] = useState<Filters>({});
+  const [editing, setEditing] = useState<Filters>({});
+  const [bulk, setBulk] = useState<BulkConfig>();
+  const [notice, setNotice] = useState("");
+  const note = useRef<HTMLTextAreaElement>(null);
+  const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [pinned, pin] = useState<Item | undefined>(() => {
+    let remembered = "";
+    try {
+      remembered = sessionStorage.getItem(bookmark(session)) ?? "";
+    } catch {}
+    const selected = new URLSearchParams(location.search).get("item") ?? remembered;
+    return items.find((i) => i.id === selected) ?? items[0];
+  });
+  const [active, setActive] = useState<string | undefined>(
+    () => new URLSearchParams(location.search).get("variant") ?? undefined,
+  );
+  const [remembered, setRemembered] = useState(new Map<string, string>());
+  const item = pinned ?? items[0];
+  const rows = filtered(session, filters);
+  const canEdit = principal.roles.includes("feedback");
+  const canDecide = canEdit && principal.roles.includes("decide");
+  const close = () => setPanel(undefined);
+  function announce(message: string) {
+    setNotice(message);
+    clearTimeout(timeout.current);
+    timeout.current = setTimeout(() => setNotice(""), 4200);
+  }
+  function toggle() {
+    setDark(!dark);
+    try {
+      localStorage.setItem("wedjat:theme", !dark ? "dark" : "light");
+    } catch {}
+  }
+  function go(next: Item, variant?: string) {
+    close();
+    pin(next);
+    setActive(variant ?? remembered.get(itemKey(next)) ?? session.reply(next).choices?.[0]);
+    try {
+      sessionStorage.setItem(bookmark(session), next.id);
+    } catch {}
+  }
+  const activate = useCallback(
+    (id: string) => {
+      setActive(id);
+      if (item) setRemembered((previous) => new Map(previous).set(itemKey(item), id));
+    },
+    [item],
+  );
+  function step(delta: number) {
+    if (!rows.length) return;
+    const index = rows.findIndex((i) => i.id === item?.id);
+    go(rows[index === -1 ? 0 : (index + delta + rows.length) % rows.length]);
+  }
+  useEffect(() => {
+    document.body.classList.toggle("dark", dark);
+    document.title = review.title + " · Wedjat";
+  }, [dark, review.title]);
+  useEffect(() => {
+    if (!pinned && item) pin(item);
+  }, [pinned, item]);
+  useEffect(() => {
+    session.retry();
+    const stop = subscribe(session.refresh, () => void session.refresh());
+    const visible = () => {
+      if (document.visibilityState === "visible") void session.refresh();
+    };
+    const refresh = setInterval(() => {
+      if (session.offline || session.pending.size || session.batch) visible();
+    }, 6000);
+    function guard(event: BeforeUnloadEvent) {
+      if (!session.journal.available && (session.pending.size || session.batch)) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    }
+    window.addEventListener("beforeunload", guard);
+    window.addEventListener("online", visible);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      stop();
+      clearInterval(refresh);
+      clearTimeout(timeout.current);
+      window.removeEventListener("beforeunload", guard);
+      window.removeEventListener("online", visible);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [session]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        panel ||
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.target !== document.body
+      )
+        return;
+      if (e.key === "ArrowRight") step(1);
+      if (e.key === "ArrowLeft") step(-1);
+      if (e.key === "n" && canEdit) {
+        e.preventDefault();
+        note.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  if (session.revoked)
+    return (
+      <Status text="This review is no longer available. Ask the coordinator for a new invitation." />
+    );
+  const openFilters = () => {
+    setEditing(filters);
+    setPanel("filters");
+  };
+  const sidebar = (
+    <Queue
+      session={session}
+      current={item}
+      items={rows}
+      activeFilters={Object.values(filters).some(Boolean)}
+      openFilters={openFilters}
+      history={() => setPanel("history")}
+      dark={dark}
+      toggle={toggle}
+      go={go}
+    />
+  );
+  if (!item)
+    return (
+      <Status
+        text={"Waiting for screens in " + review.title}
+        retry={() => void session.refresh()}
+      />
+    );
+  const latest = items.find((r) => r.id === item.id);
+  const key = itemKey(item);
+  const hasUpdate = !!latest && latest.revision > item.revision;
+  const previous = [...session.drafts.values()]
+    .filter((d) => d.itemId === item.id && d.revision < item.revision)
+    .sort((a, b) => b.revision - a.revision)[0];
+  const links = items.filter((i) => i.sourceId === item.id || i.id === item.sourceId);
+  const reply = session.reply(item);
+  const votes = reply.choices ?? [];
+  const status = session.status(key);
+  const unsaved = [...session.pending.values()].some((p) => p.error || p.conflict !== undefined);
+  const count = session.batch?.entries.length ?? session.sendable.length;
+  const collaborators = items.filter(
+    (r) => r.section === item.section && r.kind === "concept" && rows.includes(r),
+  );
+  const message = item.question || item.finding?.recommendation;
+  const tools = { session, close };
+  function choose(id: string) {
+    if (!item || !ready(item, id)) return;
+    activate(id);
+    session.edit(
+      item,
+      votes.length === 1 && votes[0] === id
+        ? { decision: undefined, choices: undefined }
+        : { decision: "choose", choices: [id] },
+    );
+  }
+  function viewFeedback() {
+    session.submitError = "";
+    setPanel("submit");
+  }
+  function showBulk(action: BulkAction, subset: Item[], choice?: string) {
+    setBulk({ action, items: subset, choice });
+    setPanel("bulk");
+  }
+  const apply = (scope: Filters, action?: "defer" | "suggestions") => {
+    const subset = filtered(session, scope);
+    if (action) {
+      showBulk(action, subset);
+      return;
+    }
+    setFilters(scope);
+    close();
+    if (subset.length && !subset.find((i) => i.id === item.id)) go(subset[0]);
+    else if (!subset.length) setPanel("queue");
+  };
+  const available = !!item.variants.length;
+  return (
+    <div className="app">
+      <aside className="sidebar">{sidebar}</aside>
+      <main className="workspace">
+        <header className="review-head">
+          <Press className="mobile icon" label="Review queue" onPress={() => setPanel("queue")}>
+            <Menu />
+          </Press>
+          <div className="head-copy">
+            <h1 title={item.title}>{item.title}</h1>
+            <small>{context(item)}</small>
+          </div>
+          {canEdit && (
+            <Press className="desktop" onPress={() => setPanel("request")}>
+              <GitFork />
+              {reply.request ? "Request added" : "Request variants"}
+            </Press>
+          )}
+          {rows.length > 1 && (
+            <Press label="Next item" className="icon mobile" onPress={() => step(1)}>
+              <ChevronRight />
+            </Press>
+          )}
+          <Press className="icon" label="Review options" onPress={() => setPanel("options")}>
+            <Ellipsis />
+          </Press>
+        </header>
+        {session.offline && (
+          <button className="banner warning" onClick={() => void session.refresh()}>
+            Disconnected · Retry
+          </button>
+        )}
+        {hasUpdate && (
+          <button className="banner" onClick={() => go(latest)}>
+            Revision {latest.revision} available · Review changes <ChevronRight />
+          </button>
+        )}
+        {(message || item.finding || item.suggestion || previous || links.length > 0) && (
+          <div className="question">
+            {message && <div>{message}</div>}
+            {item.finding && (
+              <button onClick={() => setPanel("details")}>
+                {item.finding.severity} · Evidence
+              </button>
+            )}
+            {item.suggestion && (
+              <button onClick={() => setPanel("details")}>
+                <Sparkles /> Suggested
+              </button>
+            )}
+            {previous && (
+              <button onClick={() => setPanel("revisions")}>
+                r{previous.revision} · {describe(previous) || "Previous feedback"}
+              </button>
+            )}
+            {links.map((link) => (
+              <button key={link.id} onClick={() => go(link)}>
+                {link.title} <ChevronRight />
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="stage">
+          {available ? (
+            <MediaStrip
+              key={key}
+              item={item}
+              assetUrl={assetUrl}
+              choices={votes}
+              activeId={active}
+              onActive={activate}
+              onChoose={canDecide && item.kind === "concept" ? choose : undefined}
+            />
+          ) : (
+            <p className="muted">No preview attached</p>
+          )}
+        </div>
+        {canDecide && item.kind !== "concept" && (
+          <div className="decisions" role="group" aria-label="Decision">
+            <Press
+              pressed={reply.decision === "approve"}
+              className="approve"
+              onPress={() =>
+                session.edit(item, {
+                  decision: reply.decision === "approve" ? undefined : "approve",
+                })
+              }
+            >
+              <Check />
+              {reply.decision === "approve" ? "Approved" : "Approve"}
+            </Press>
+            <Press
+              pressed={reply.decision === "discard"}
+              className="discard"
+              onPress={() =>
+                session.edit(item, {
+                  decision: reply.decision === "discard" ? undefined : "discard",
+                })
+              }
+            >
+              <X />
+              {reply.decision === "discard" ? "Discarded" : "Discard"}
+            </Press>
+          </div>
+        )}
+        {unsaved && (
+          <button className="banner warning" onClick={() => setPanel("recover")}>
+            <AlertCircle />
+            Review pending edits · Retry or resolve
+          </button>
+        )}
+        {!session.journal.available && session.pending.size > 0 && (
+          <button className="banner warning" onClick={() => setPanel("recover")}>
+            No local backup · Export before leaving
+          </button>
+        )}
+        {canEdit ? (
+          <footer className="composer">
+            <div className="note">
+              <MessageSquare />
+              <textarea
+                aria-label={"Note for " + item.title}
+                key={key}
+                ref={note}
+                rows={1}
+                placeholder="Add a note…"
+                value={reply.note ?? ""}
+                maxLength={65536}
+                onChange={(e) => session.edit(item, { note: e.target.value })}
+                onBlur={() => {
+                  void session.flush(key);
+                }}
+              />
+              {status && <span role="status">{status}</span>}
+            </div>
+            <Press
+              className="primary submit"
+              label={"Send feedback" + (count ? " · " + count : "")}
+              disabled={!count || session.sending}
+              onPress={viewFeedback}
+            >
+              <Send />
+              <span>Send feedback</span>
+              {count || null}
+            </Press>
+          </footer>
+        ) : (
+          <p className="muted readonly">View only</p>
+        )}
+      </main>
+      {notice && (
+        <div className="receipt" role="status">
+          <CircleCheck />
+          {notice}
+        </div>
+      )}
+      {panel === "queue" && (
+        <Sheet drawer title="Review queue" close={close}>
+          {sidebar}
+        </Sheet>
+      )}
+      {panel === "filters" && (
+        <Sheet title="Filter review" close={close}>
+          <FilterForm
+            session={session}
+            filters={editing}
+            set={setEditing}
+            apply={apply}
+            canEdit={canEdit}
+            canDecide={canDecide}
+          />
+        </Sheet>
+      )}
+      {panel === "options" && (
+        <Sheet title="Review options" close={close}>
+          <p className="muted">
+            {principal.author} · {context(item)}
+          </p>
+          {canEdit && (
+            <Press className="line" onPress={() => setPanel("request")}>
+              <GitFork />
+              {reply.request ? "Edit variant request" : "Request variants"}
+            </Press>
+          )}
+          {item.kind === "concept" && collaborators.length > 1 && (
+            <Press className="line" onPress={() => setPanel("flow")}>
+              <Layers />
+              Compare whole flow
+            </Press>
+          )}
+          {canDecide && item.kind === "concept" && (
+            <>
+              <Press className="line" onPress={() => setPanel("mix")}>
+                <Check />
+                Combine designs
+              </Press>
+              <Press
+                className="line"
+                onPress={() => {
+                  session.edit(item, {
+                    decision: reply.decision === "discard" ? undefined : "discard",
+                  });
+                  close();
+                }}
+              >
+                <X />
+                {reply.decision === "discard" ? "Undo discard" : "Discard direction"}
+              </Press>
+            </>
+          )}
+          {canEdit && (
+            <Press
+              className="line"
+              onPress={() => {
+                session.edit(item, { decision: reply.decision === "defer" ? undefined : "defer" });
+                close();
+              }}
+            >
+              <CalendarClock />
+              {reply.decision === "defer" ? "Resume item" : "Defer item"}
+            </Press>
+          )}
+          <Press className="line" onPress={openFilters}>
+            <ListFilter />
+            Filter review
+          </Press>
+          <Press className="line" onPress={() => setPanel("revisions")}>
+            <HistoryIcon />
+            Revision history
+          </Press>
+          <Press className="line" onPress={() => setPanel("history")}>
+            <MessageSquare />
+            Feedback history
+          </Press>
+          <Press className="line" onPress={toggle}>
+            {dark ? <Sun /> : <Moon />}
+            {dark ? "Light mode" : "Dark mode"}
+          </Press>
+          {rows.length > 1 && (
+            <div className="sheet-actions">
+              <Press onPress={() => step(-1)}>
+                <ChevronLeft />
+                Previous
+              </Press>
+              <Press onPress={() => step(1)}>
+                Next
+                <ChevronRight />
+              </Press>
+            </div>
+          )}
+        </Sheet>
+      )}
+      {panel === "details" && (
+        <Sheet title={item.title} close={close}>
+          {item.finding && (
+            <>
+              <h3>
+                {item.finding.severity} · {item.finding.heuristic}
+              </h3>
+              <p>{item.finding.evidence}</p>
+              <h3>Recommendation</h3>
+              <p>{item.finding.recommendation}</p>
+              <h3>How to verify</h3>
+              <p>{item.finding.verify}</p>
+            </>
+          )}
+          {item.suggestion && (
+            <>
+              <h3>
+                Suggested ·{" "}
+                {describe({ decision: "choose", choices: item.suggestion.choices }, item)}
+              </h3>
+              <p>{item.suggestion.reason}</p>
+              {item.suggestion.downside && <p>Trade-off · {item.suggestion.downside}</p>}
+              {item.suggestion.dissent && <p>Dissent · {item.suggestion.dissent}</p>}
+              {item.suggestion.coverage && <p>Coverage · {item.suggestion.coverage}</p>}
+            </>
+          )}
+        </Sheet>
+      )}
+      {panel === "submit" && (
+        <FeedbackSheet
+          {...tools}
+          sent={(receipt) => {
+            close();
+            announce(
+              "Sent " +
+                receipt.entries.length +
+                " · " +
+                new Date(receipt.submittedAt).toLocaleTimeString(),
+            );
+          }}
+        />
+      )}
+      {panel === "history" && <History {...tools} />}
+      {panel === "recover" && <Recovery {...tools} />}
+      {panel === "revisions" && <Revisions {...tools} item={item} go={go} />}
+      {panel === "request" && <Request {...tools} item={item} active={active} />}
+      {panel === "mix" && <Mix {...tools} item={item} />}
+      {panel === "flow" && (
+        <Flow
+          {...tools}
+          items={collaborators}
+          go={go}
+          choose={canDecide ? (id) => showBulk("flow", collaborators, id) : undefined}
+        />
+      )}
+      {panel === "bulk" && bulk && (
+        <Bulk
+          {...tools}
+          {...bulk}
+          accept={(n) => {
+            close();
+            announce("Updated " + n + " drafts");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Status({ text, retry }: { text: string; retry?: () => void }) {
+  return (
+    <main className="empty">
+      <Eye />
+      <h1>Wedjat</h1>
+      <p role="status">{text}</p>
+      {retry && <Press onPress={retry}>Retry</Press>}
+    </main>
+  );
+}
+const root = createRoot(document.getElementById("root")!);
+async function start() {
+  root.render(<Status text="Opening review…" />);
+  try {
+    await initialize();
+    const session = new Review(await execute({ op: "snapshot" }), execute);
+    root.render(<ReviewPage session={session} />);
+  } catch (error) {
+    root.render(<Status text={humanError(error)} retry={start} />);
+  }
+}
+void start();

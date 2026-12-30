@@ -1,0 +1,216 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { cart, expect, payment, test } from "./fixtures";
+import { note, saved, select, send } from "./reviewer";
+
+test("storyboard and draft survive keyboard navigation, zoom, rotation and viewport changes", async ({
+  review,
+  visit,
+}) => {
+  await review.publish({
+    ...cart,
+    variants: [
+      { id: "frames", title: "Storyboard", artifacts: ["before.png", "after.png"] },
+      { id: "single", title: "Alternative", artifacts: ["after.png"] },
+    ],
+  });
+  const page = await visit(review, review.url, {
+    viewport: { width: 360, height: 800 },
+    reducedMotion: "reduce",
+    colorScheme: "dark",
+    hasTouch: true,
+  });
+  await note(page).fill("Retain frame two");
+  await saved(page);
+  for (const [width, height] of [
+    [360, 800],
+    [375, 420],
+    [844, 390],
+    [768, 1024],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(note(page)).toHaveValue("Retain frame two");
+    await expect(page.locator("main header")).toContainText("390 × 844");
+    await expect(page.getByRole("button", { name: /Send feedback/ })).toBeInViewport();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  }
+  await page.getByRole("button", { name: /Next frame/ }).click();
+  const expand = page.getByRole("button", { name: "Expand Storyboard" });
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  const viewer = page.getByRole("dialog", { name: /Preview/ });
+  await expect(viewer.getByRole("img", { name: /Frame 2/ })).toBeVisible();
+  await page.keyboard.press("=");
+  await expect(viewer.getByRole("button", { name: "Fit to window" })).toHaveText("150%");
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("r");
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByRole("combobox")).toHaveValue("single");
+  await page.keyboard.press("ArrowLeft");
+  await expect(viewer.getByRole("img", { name: /Frame 2/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(expand).toBeFocused();
+  await expect(note(page)).toHaveValue("Retain frame two");
+});
+
+test("sandboxed prototype retains its state during edits and cannot see the parent", async ({
+  review,
+  visit,
+  home,
+}) => {
+  await writeFile(
+    join(home, "checkout.html"),
+    `<!doctype html><button>Pay</button>
+    <output>Waiting</output><script>
+    document.querySelector('button').onclick = () => {
+      let isolated = false
+      try { void parent.document.title } catch { isolated = true }
+      document.querySelector('output').textContent = isolated ? 'Paid privately' : 'Parent accessible'
+    }
+    </script>`,
+  );
+  await review.publish({
+    ...cart,
+    variants: [{ id: "flow", title: "Flow", artifacts: ["checkout.html"] }],
+  });
+  const page = await visit(review);
+  const frame = page.frameLocator("iframe");
+  await frame.getByRole("button", { name: "Pay" }).click();
+  await expect(frame.getByText("Paid privately")).toBeVisible();
+  await note(page).fill("Payment flow complete");
+  await saved(page);
+  await expect(frame.getByText("Paid privately")).toBeVisible();
+  expect((await review.read()).submissions).toEqual([]);
+});
+
+test("play a recording created by Chromium through the forwarded route", async ({
+  review,
+  visit,
+  page,
+  home,
+}) => {
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    const draw = canvas.getContext("2d")!;
+    const stream = canvas.captureStream(12);
+    const recorder = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp8" });
+    const chunk = new Promise<Blob>((resolve) => {
+      recorder.ondataavailable = (event) => resolve(event.data);
+    });
+    recorder.start();
+    for (let frame = 0; frame < 12; frame++) {
+      draw.fillStyle = "#50b395";
+      draw.fillRect(0, 80, 25 * (frame + 1), 80);
+      await new Promise((resolve) => setTimeout(resolve, 85));
+    }
+    recorder.stop();
+    stream.getTracks().forEach((track) => track.stop());
+    return Array.from(new Uint8Array(await (await chunk).arrayBuffer()));
+  });
+  await writeFile(join(home, "progress.webm"), Buffer.from(bytes));
+  await review.publish({
+    ...cart,
+    variants: [{ id: "recording", title: "Progress", artifacts: ["progress.webm"] }],
+  });
+  const reviewer = await visit(review);
+  const video = reviewer.locator("video");
+  await expect(video).toHaveJSProperty("videoWidth", 320);
+  await video.evaluate((video) => (video as HTMLVideoElement).play());
+  await expect
+    .poll(() => video.evaluate((video) => (video as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+});
+
+test("combine directions, compare a flow and request variants without clearing choices", async ({
+  review,
+  visit,
+}) => {
+  const variants = [
+    { id: "01", title: "Direction 01", artifacts: ["before.png"] },
+    { id: "02", title: "Direction 02", artifacts: ["after.png"] },
+    { id: "03", title: "Direction 03", artifacts: ["before.png", "after.png"] },
+    { id: "04", title: "Direction 04", artifacts: [], status: "pending" as const },
+    { id: "05", title: "Direction 05", artifacts: [], status: "failed" as const },
+  ];
+  await review.publish([cart, payment].map((item) => ({ ...item, kind: "concept", variants })));
+  const page = await visit(review);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Expand Direction 03").click();
+  const variant = page.getByRole("combobox", { name: "Variant" });
+  await variant.selectOption("01");
+  await expect(page.getByRole("img", { name: "Direction 01" })).toBeVisible();
+  await variant.selectOption("02");
+  await expect(page.getByRole("img", { name: "Direction 02" })).toBeVisible();
+  await variant.selectOption("04");
+  await expect(page.getByText("Preview pending")).toBeVisible();
+  await variant.selectOption("05");
+  await expect(page.getByText("Preview failed")).toBeVisible();
+  await button("Close viewer").click();
+  await button("Review options").click();
+  await button("Combine designs").click();
+  for (const name of ["Direction 01", "Direction 02"])
+    await page.getByRole("checkbox", { name }).check();
+  await button("Choose 2").click();
+  await saved(page);
+  await button("Request variants").click();
+  await page.getByRole("combobox", { name: /Based on/ }).selectOption("02");
+  await page.getByPlaceholder("Optional instructions").fill("Try a compact layout");
+  await button("Add request").click();
+  await saved(page);
+  await button("Review options").click();
+  await button("Compare whole flow").click();
+  const row = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Direction 03" }) });
+  await row.getByRole("button", { name: /Choose across flow/ }).click();
+  await button("Choose for 1").click();
+  await expect(page.getByRole("button", { name: "Send feedback · 2" })).toBeEnabled();
+  await send(page, 2);
+  const entries = (await review.read()).submissions[0].entries;
+  expect(entries.find((e) => e.itemId === cart.id)).toMatchObject({
+    decision: "choose",
+    choices: ["01", "02"],
+    requestId: expect.any(String),
+    request: { variantId: "02", count: 2, text: "Try a compact layout" },
+  });
+  expect(entries.find((e) => e.itemId === payment.id)?.choices).toEqual(["03"]);
+});
+
+test("a finding and its linked fix require independent decisions", async ({ review, visit }) => {
+  await review.publish([
+    {
+      ...cart,
+      kind: "finding",
+      finding: {
+        severity: "high",
+        heuristic: "Visibility",
+        evidence: "The button omits the total.",
+        recommendation: "Show the amount.",
+        verify: "Add two teas and compare the total.",
+      },
+    },
+    { ...payment, kind: "change", sourceId: cart.id, variants: [payment.variants[1]] },
+  ]);
+  const page = await visit(review);
+  await page.getByRole("button", { name: /high · Evidence/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Add two teas and compare the total.");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await saved(page);
+  await page.getByRole("main").getByRole("button", { name: payment.title }).click();
+  await expect(page.getByRole("button", { name: /Open image/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await note(page).fill("The total is still too small");
+  await saved(page);
+  await send(page, 2);
+  const entries = (await review.read()).submissions[0].entries;
+  expect(entries.find((e) => e.itemId === cart.id)?.decision).toBe("approve");
+  expect(entries.find((e) => e.itemId === payment.id)?.decision).toBe("discard");
+  await select(page, cart.title);
+  await expect(page.getByRole("button", { name: "Approved", exact: true })).toBeVisible();
+});

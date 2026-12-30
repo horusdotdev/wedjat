@@ -1,0 +1,180 @@
+import { cart, expect, payment, proposal, test } from "./fixtures";
+import { note, queue, saved, select, send } from "./reviewer";
+
+test("partial review survives reload, lost receipt, restart and acknowledgement", async ({
+  review,
+  visit,
+}) => {
+  const result = await review.publish([cart, payment]);
+  const page = await visit(review);
+  const images = page.getByRole("button", { name: /Open image/ });
+  await expect(images).toHaveCount(2);
+  for (const image of await images.all()) await expect(image).toHaveJSProperty("naturalWidth", 390);
+  await note(page).fill("Keep the price on the button.");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await saved(page);
+  const privateState = await review.inspect();
+  expect(privateState.drafts).toEqual([]);
+  expect(privateState.principal.roles).not.toContain("decide");
+  expect((await review.read(result.cursor)).submissions).toEqual([]);
+  await page.reload();
+  await expect(note(page)).toHaveValue("Keep the price on the button.");
+  await expect(queue(page)).toContainText("1 of 2 reviewed");
+  await send(page, 1, review);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Awaiting agent acknowledgement");
+  await page.close();
+  await review.stop();
+  await review.resume();
+  const { submissions, cursor } = await review.read(result.cursor);
+  expect(submissions).toHaveLength(1);
+  const [receipt] = submissions;
+  expect(receipt.entries).toMatchObject([
+    {
+      itemId: cart.id,
+      revision: 1,
+      decision: "approve",
+      note: "Keep the price on the button.",
+    },
+  ]);
+  expect((await review.read(cursor)).submissions).toEqual([]);
+  const ack = await review.ack(receipt.id);
+  expect(ack.acknowledgedBy).toContain(privateState.principal.author);
+  const reopened = await visit(review);
+  await expect(queue(reopened)).toContainText("1 of 2 reviewed");
+  await select(reopened, payment.title);
+  await expect(note(reopened)).toHaveValue("");
+  await reopened.getByRole("button", { name: "History", exact: true }).click();
+  await expect(reopened.getByRole("dialog")).toContainText(
+    "Acknowledged by " + privateState.principal.author,
+  );
+});
+
+test("two owners keep distinct grants, items, assets and submissions", async ({
+  create,
+  review,
+  visit,
+}) => {
+  const other = await create("Separate owner");
+  expect(other.id).not.toBe(review.id);
+  expect(other.origin).not.toBe(review.origin);
+  const { items } = await review.publish([cart, payment]);
+  await other.publish(proposal("returns", "Return policy"));
+  const first = await visit(review);
+  const second = await visit(other);
+  await expect(queue(first)).toContainText(cart.title);
+  await expect(queue(second)).toContainText("Return policy");
+  await expect(queue(second)).not.toContainText(cart.title);
+  const cross = await first.evaluate(async (fragment) => {
+    const invite = new URLSearchParams(fragment).get("invite");
+    return (
+      await fetch("/api/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Wedjat": "1" },
+        body: JSON.stringify({ invite }),
+      })
+    ).status;
+  }, new URL(other.url).hash.slice(1));
+  expect(cross).toBe(401);
+  const link = await review.invite({
+    author: "Copy editor",
+    access: "feedback",
+    itemIds: [cart.id],
+  });
+  const limited = await visit(review, link);
+  await expect(queue(limited)).toContainText(cart.title);
+  await expect(queue(limited)).not.toContainText(payment.title);
+  await expect(
+    limited.getByRole("button", { name: "Approve", exact: true, disabled: false }),
+  ).toHaveCount(0);
+  await note(limited).fill("Private copy edit");
+  await saved(limited);
+  await first.reload();
+  await expect(note(first)).toHaveValue("");
+  const asset = "/api/assets/" + items[0].variants[0].artifacts[0].id;
+  const status = () => limited.evaluate(async (path) => (await fetch(path)).status, asset);
+  expect(await status()).toBe(200);
+  await review.revoke(link);
+  expect(await status()).toBe(401);
+  await limited.reload();
+  await expect(limited.getByRole("status")).toContainText(/invitation/i);
+  await expect(note(limited)).toHaveCount(0);
+  await review.stop();
+  await note(second).fill("Unrelated note");
+  await saved(second);
+  await send(second, 1);
+  expect((await other.read()).submissions[0].entries[0].note).toBe("Unrelated note");
+  await review.resume();
+  expect((await review.read()).submissions).toEqual([]);
+});
+
+async function publishScopes(review: import("./producer").Producer) {
+  const items = Array.from({ length: 202 }, (_, index) => {
+    const id = String(index + 1).padStart(3, "0");
+    const theme = index < 101 ? "dark" : "light";
+    return { ...proposal("screen-" + id, "Screen " + id), scope: { theme } };
+  });
+  // Reuse the published evidence IDs for the remaining items, as a producer would.
+  const [first, ...others] = items;
+  const published = await review.publish(first);
+  const variants = published.items[0].variants;
+  await review.publish(others.map((item) => ({ ...item, variants })));
+  return items;
+}
+
+test("25 decisions in a 202-item review are delivered exactly once", async ({ review, visit }) => {
+  test.setTimeout(120_000);
+  const items = await publishScopes(review);
+  const page = await visit(review);
+  for (const item of items.slice(0, 25)) {
+    await select(page, item.title);
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await saved(page);
+  }
+  await send(page, 25, review);
+  const [receipt] = (await review.read()).submissions;
+  expect(receipt.entries.map((e) => e.itemId).sort()).toEqual(items.slice(0, 25).map((i) => i.id));
+  expect(receipt.entries.every((e) => e.decision === "approve")).toBe(true);
+  await page.reload();
+  await expect(queue(page)).toContainText("25 of 202 reviewed");
+  await page.getByRole("button", { name: "Filter review" }).click();
+  await page.getByRole("combobox", { name: "Progress" }).selectOption("Open");
+  await expect(page.getByRole("button", { name: "Show 177 of 202" })).toBeVisible();
+});
+
+test("approve 101 dark screens, defer 101 light screens and reopen one changed scope", async ({
+  review,
+  visit,
+}) => {
+  test.setTimeout(180_000);
+  const items = await publishScopes(review);
+  const page = await visit(review);
+  for (const item of items.slice(0, 101)) {
+    await select(page, item.title);
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await saved(page);
+  }
+  await page.getByRole("button", { name: "Filter review" }).click();
+  await page.getByRole("combobox", { name: "Theme" }).selectOption("light");
+  await page.getByRole("button", { name: /Defer 101 unanswered/ }).click();
+  await page.getByRole("button", { name: "Defer 101", exact: true }).click();
+  await send(page, 202);
+  const [receipt] = (await review.read()).submissions;
+  expect(receipt.entries).toHaveLength(202);
+  for (const decision of ["approve", "defer"]) {
+    const expected = decision === "approve" ? items.slice(0, 101) : items.slice(101);
+    expect(
+      receipt.entries
+        .filter((e) => e.decision === decision)
+        .map((e) => e.itemId)
+        .sort(),
+    ).toEqual(expected.map((i) => i.id));
+  }
+  await review.publish({ ...items[0], parent: 1, question: "Does the new amount stand out?" });
+  await expect(queue(page)).toContainText("100 of 202 reviewed");
+  await expect(queue(page)).toContainText("101 later");
+  await page.getByRole("button", { name: "Filter review" }).click();
+  await page.getByRole("combobox", { name: "Progress" }).selectOption("Open");
+  await page.getByRole("button", { name: "Show 1 of 202" }).click();
+  await expect(queue(page)).toContainText(items[0].title);
+});
