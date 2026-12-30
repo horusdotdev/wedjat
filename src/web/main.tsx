@@ -90,7 +90,7 @@ function ReviewPage({ session }: { session: Review }) {
   const [active, setActive] = useState<string | undefined>(
     () => new URLSearchParams(location.search).get("variant") ?? undefined,
   );
-  const [remembered, setRemembered] = useState(new Map<string, string>());
+  const remembered = useRef(new Map<string, string>());
   const item = pinned ?? items[0];
   const rows = filtered(session, filters);
   const canEdit = principal.roles.includes("feedback");
@@ -107,18 +107,23 @@ function ReviewPage({ session }: { session: Review }) {
       localStorage.setItem("wedjat:theme", !dark ? "dark" : "light");
     } catch {}
   }
-  function go(next: Item, variant?: string) {
-    close();
-    pin(next);
-    setActive(variant ?? remembered.get(itemKey(next)) ?? session.reply(next).choices?.[0]);
-    try {
-      sessionStorage.setItem(bookmark(session), next.id);
-    } catch {}
-  }
+  const go = useCallback(
+    (next: Item, variant?: string) => {
+      setPanel(undefined);
+      pin(next);
+      setActive(
+        variant ?? remembered.current.get(itemKey(next)) ?? session.reply(next).choices?.[0],
+      );
+      try {
+        sessionStorage.setItem(bookmark(session), next.id);
+      } catch {}
+    },
+    [session],
+  );
   const activate = useCallback(
     (id: string) => {
       setActive(id);
-      if (item) setRemembered((previous) => new Map(previous).set(itemKey(item), id));
+      if (item) remembered.current.set(itemKey(item), id);
     },
     [item],
   );
@@ -144,7 +149,7 @@ function ReviewPage({ session }: { session: Review }) {
       if (session.offline || session.pending.size || session.batch) visible();
     }, 6000);
     function guard(event: BeforeUnloadEvent) {
-      if (!session.journal.available && (session.pending.size || session.batch)) {
+      if (session.pending.size || session.batch) {
         event.preventDefault();
         event.returnValue = true;
       }
@@ -164,6 +169,7 @@ function ReviewPage({ session }: { session: Review }) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        session.revoked ||
         panel ||
         e.defaultPrevented ||
         e.metaKey ||
@@ -184,7 +190,17 @@ function ReviewPage({ session }: { session: Review }) {
   });
   if (session.revoked)
     return (
-      <Status text="This review is no longer available. Ask the coordinator for a new invitation." />
+      <>
+        <Status text="Reopen your original reviewer invitation. If it has expired, ask the coordinator for a new one.">
+          {Boolean(session.pending.size || session.batch) && (
+            <>
+              <p>Keep this tab open until you have exported your pending edits.</p>
+              <Press onPress={() => setPanel("recover")}>Review pending edits</Press>
+            </>
+          )}
+        </Status>
+        {panel === "recover" && <Recovery session={session} close={close} />}
+      </>
     );
   const openFilters = () => {
     setEditing(filters);
@@ -222,9 +238,7 @@ function ReviewPage({ session }: { session: Review }) {
   const status = session.status(key);
   const unsaved = [...session.pending.values()].some((p) => p.error || p.conflict !== undefined);
   const count = session.batch?.entries.length ?? session.sendable.length;
-  const collaborators = items.filter(
-    (r) => r.section === item.section && r.kind === "concept" && rows.includes(r),
-  );
+  const collaborators = rows.filter((r) => r.section === item.section && r.kind === "concept");
   const message = item.question || item.finding?.recommendation;
   const tools = { session, close };
   function choose(id: string) {
@@ -239,6 +253,7 @@ function ReviewPage({ session }: { session: Review }) {
   }
   function viewFeedback() {
     session.submitError = "";
+    session.changedEntries.clear();
     setPanel("submit");
   }
   function showBulk(action: BulkAction, subset: Item[], choice?: string) {
@@ -294,9 +309,19 @@ function ReviewPage({ session }: { session: Review }) {
             Revision {latest.revision} available · Review changes <ChevronRight />
           </button>
         )}
-        {(message || item.finding || item.suggestion || previous || links.length > 0) && (
+        {(message ||
+          item.finding ||
+          item.suggestion ||
+          previous ||
+          links.length > 0 ||
+          session.requested(item)) && (
           <div className="question">
             {message && <div>{message}</div>}
+            {session.requested(item) && (
+              <button onClick={() => setPanel("history")}>
+                <Check /> Request sent
+              </button>
+            )}
             {item.finding && (
               <button onClick={() => setPanel("details")}>
                 {item.finding.severity} · Evidence
@@ -339,6 +364,9 @@ function ReviewPage({ session }: { session: Review }) {
             <Press
               pressed={reply.decision === "approve"}
               className="approve"
+              disabled={
+                available && !item.variants.some((v) => v.role !== "before" && ready(item, v.id))
+              }
               onPress={() =>
                 session.edit(item, {
                   decision: reply.decision === "approve" ? undefined : "approve",
@@ -387,7 +415,7 @@ function ReviewPage({ session }: { session: Review }) {
                 maxLength={65536}
                 onChange={(e) => session.edit(item, { note: e.target.value })}
                 onBlur={() => {
-                  void session.flush(key);
+                  if (!session.pending.get(key)?.error) void session.flush(key);
                 }}
               />
               {status && <span role="status">{status}</span>}
@@ -578,13 +606,22 @@ function ReviewPage({ session }: { session: Review }) {
   );
 }
 
-function Status({ text, retry }: { text: string; retry?: () => void }) {
+function Status({
+  text,
+  retry,
+  children,
+}: {
+  text: string;
+  retry?: () => void;
+  children?: React.ReactNode;
+}) {
   return (
     <main className="empty">
       <Eye />
       <h1>Wedjat</h1>
       <p role="status">{text}</p>
       {retry && <Press onPress={retry}>Retry</Press>}
+      {children}
     </main>
   );
 }

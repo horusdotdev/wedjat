@@ -97,31 +97,88 @@ function uuid() {
   ).join("");
 }
 
+function canWrite({ principal, items }: Snapshot, draft: Reply) {
+  return (
+    principal.roles.includes("feedback") &&
+    (!draft.decision || draft.decision === "defer" || principal.roles.includes("decide")) &&
+    (!principal.itemIds || principal.itemIds.includes(draft.itemId)) &&
+    items.some((item) => item.id === draft.itemId)
+  );
+}
+
+function canRecover(snapshot: Snapshot, { edits, batch }: SavedState) {
+  return (
+    Array.isArray(edits) &&
+    edits.every(
+      ([key, p]) =>
+        key === targetKey(p.draft) &&
+        canWrite(snapshot, p.draft) &&
+        (!p.conflict || targetKey(p.conflict) === key),
+    ) &&
+    (!batch ||
+      (batch.entries.length > 0 && batch.entries.every((entry) => canWrite(snapshot, entry))))
+  );
+}
+
+// Use the fixed grant scope. Publishing new items must not change the journal.
+function journalKey({ review, principal }: Snapshot) {
+  const ids = principal.itemIds && [...new Set(principal.itemIds)].sort();
+  return (
+    "wedjat:pending:" +
+    JSON.stringify([
+      review.id,
+      principal.author,
+      principal.roles.includes("feedback"),
+      principal.roles.includes("decide"),
+      ids,
+    ])
+  );
+}
+
 // A single tab owns its unacknowledged edits. Storage access can be denied on
 // private or forwarded routes, in which case recovery still works from the owner.
 export class Journal {
-  private key: string;
+  private readonly key: string;
+  private migrating?: string;
+  private blocked = false;
   available = true;
-  constructor(snapshot: Snapshot) {
-    const scope = JSON.stringify([snapshot.review.id, snapshot.principal.author]);
-    this.key = "wedjat:pending:" + scope;
+  constructor(private readonly snapshot: Snapshot) {
+    this.key = journalKey(snapshot);
+  }
+  matches(snapshot: Snapshot) {
+    return this.key === journalKey(snapshot);
   }
   load(): SavedState {
+    const { review, principal } = this.snapshot;
+    if (!principal.roles.includes("feedback")) return { edits: [] };
     try {
-      const raw = sessionStorage.getItem(this.key);
+      const legacy = "wedjat:pending:" + JSON.stringify([review.id, principal.author]);
+      const scoped = sessionStorage.getItem(this.key);
+      const raw = scoped ?? sessionStorage.getItem(legacy);
       if (raw) {
-        const state = JSON.parse(raw);
-        if (Array.isArray(state.edits)) return state;
+        const state: SavedState = JSON.parse(raw);
+        // Never trim a retry payload or overwrite a partially accessible journal.
+        if (canRecover(this.snapshot, state)) {
+          if (!scoped) this.migrating = legacy;
+          return state;
+        }
+        if (scoped) this.blocked = true;
       }
     } catch {
-      this.available = false;
+      this.blocked = true;
     }
+    this.available = !this.blocked;
     return { edits: [] };
   }
   store(state: SavedState) {
+    if (this.blocked || !this.snapshot.principal.roles.includes("feedback")) return;
     try {
       if (!state.batch && !state.edits.length) sessionStorage.removeItem(this.key);
       else sessionStorage.setItem(this.key, JSON.stringify(state));
+      if (this.migrating) {
+        sessionStorage.removeItem(this.migrating);
+        this.migrating = undefined;
+      }
       this.available = true;
     } catch {
       this.available = false;
@@ -142,6 +199,8 @@ export class Review {
   private fetching = false;
   private missed = false;
   private sent = new Map<string, number>();
+  private requests = new Set<string>();
+  readonly changedEntries = new Set<string>();
   readonly journal: Journal;
   batch?: Batch;
   offline = false;
@@ -151,15 +210,13 @@ export class Review {
   constructor(
     snapshot: Snapshot,
     readonly execute: Execute,
-    journal = new Journal(snapshot),
+    journal?: Journal,
   ) {
     this.snapshot = snapshot;
-    this.journal = journal;
-    const saved = journal.load();
+    this.journal = journal?.matches(snapshot) ? journal : new Journal(snapshot);
+    const saved = this.journal.load();
     this.batch = saved.batch;
-    for (const [key, p] of saved.edits) {
-      if (snapshot.items.some((i) => i.id === p.draft.itemId)) this.pending.set(key, p);
-    }
+    for (const [key, p] of saved.edits) this.pending.set(key, p);
     this.accept(snapshot);
   }
   subscribe = (notify: () => void) => {
@@ -211,7 +268,16 @@ export class Review {
   private markSent(receipt: Submission) {
     for (const entry of receipt.entries) {
       const key = targetKey(entry);
+      if (entry.request) this.requests.add(key);
       this.sent.set(key, Math.max(entry.version, this.sent.get(key) ?? 0));
+      // The owner consumes each variant request once and advances that draft.
+      // An immediate edit before the next snapshot must not reissue the request.
+      const current = this.drafts.get(key);
+      if (current?.version === entry.version && current.dirty) {
+        const sent = { ...current, dirty: false, version: entry.version + (entry.request ? 1 : 0) };
+        delete sent.request;
+        this.drafts.set(key, sent);
+      }
     }
   }
   refresh = async () => {
@@ -223,10 +289,7 @@ export class Review {
     this.fetching = true;
     try {
       const snapshot = await this.execute({ op: "snapshot" });
-      if (
-        snapshot.principal.author !== this.snapshot.principal.author ||
-        snapshot.review.id !== this.snapshot.review.id
-      ) {
+      if (!this.journal.matches(snapshot)) {
         this.revoked = true;
         this.emit();
         return;
@@ -258,11 +321,14 @@ export class Review {
       this.drafts.get(key) ?? { itemId: item.id, revision: item.revision, version: 0 }
     );
   }
+  requested(item: Item) {
+    return this.requests.has(itemKey(item));
+  }
   status(key: string): Status {
     const p = this.pending.get(key);
     if (p) return p.conflict !== undefined ? "Conflict" : p.error ? "Save failed" : "Saving…";
     const d = this.drafts.get(key);
-    return !d ? "" : this.unsent(d) ? "Saved" : "Sent";
+    return !d ? "" : this.unsent(d) || !this.sent.has(key) ? "Saved" : "Sent";
   }
   private unsent(d: Draft) {
     return d.dirty && d.version > (this.sent.get(targetKey(d)) ?? 0);
@@ -276,7 +342,7 @@ export class Review {
     const key = itemKey(item),
       prior = this.reply(item);
     const draft = { ...reference(prior), ...clean({ ...prior, ...fields }) };
-    if (sameFeedback(prior, draft)) return;
+    if (!canWrite(this.snapshot, draft) || sameFeedback(prior, draft)) return;
     const pending = this.pending.get(key);
     this.pending.set(key, { draft, conflict: pending?.conflict });
     this.persist();
@@ -295,7 +361,14 @@ export class Review {
   }
   async flush(key: string) {
     const pending = this.pending.get(key);
-    if (!pending || pending.conflict !== undefined || this.writing.has(key) || this.revoked) return;
+    if (
+      !pending ||
+      pending.conflict !== undefined ||
+      this.writing.has(key) ||
+      this.revoked ||
+      !canWrite(this.snapshot, pending.draft)
+    )
+      return;
     this.writing.add(key);
     clearTimeout(this.timers.get(key));
     this.timers.delete(key);
@@ -341,15 +414,24 @@ export class Review {
     this.persist();
     this.emit();
   }
+  stale(d: Reply) {
+    const key = targetKey(d),
+      saved = this.drafts.get(key);
+    return (
+      this.pending.has(key) ||
+      this.changedEntries.has(key) ||
+      !saved ||
+      !this.unsent(saved) ||
+      saved.version !== d.version
+    );
+  }
   async submit(entries: Reply[]): Promise<Submission | undefined> {
     if (this.sending || this.revoked) return;
+    const selected = this.batch?.entries ?? entries;
     if (
-      !this.batch &&
-      (!entries.length ||
-        entries.some(
-          (d) =>
-            this.pending.has(targetKey(d)) || this.drafts.get(targetKey(d))?.version !== d.version,
-        ))
+      !selected.length ||
+      !selected.every((d) => canWrite(this.snapshot, d)) ||
+      (!this.batch && entries.some((d) => this.stale(d)))
     ) {
       this.submitError = "Your selection changed. Close this sheet and review the latest drafts.";
       this.emit();
@@ -379,7 +461,11 @@ export class Review {
       const status = (reason as Failure)?.status;
       if (status >= 400 && status < 500 && status !== 408) {
         this.batch = undefined;
-        this.submitError = humanError(reason) + " Close and review the updated drafts.";
+        const conflicts = ((reason as Failure).details as { conflicts?: DraftRef[] })?.conflicts;
+        for (const entry of conflicts ?? []) this.changedEntries.add(targetKey(entry));
+        this.submitError = conflicts?.length
+          ? "The marked drafts changed. Uncheck them to send the rest, or reopen to review the updates."
+          : humanError(reason) + " Close and review the updated drafts.";
       } else this.submitError = "Receipt unavailable. Retry this batch to check delivery.";
       void this.refresh();
     } finally {

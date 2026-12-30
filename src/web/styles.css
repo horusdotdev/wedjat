@@ -130,9 +130,6 @@ button:disabled {
   font-weight: 600;
   line-height: 1.3;
   flex-shrink: 0;
-  transition:
-    background 0.15s,
-    color 0.15s;
 }
 .press.icon {
   min-width: 40px;
@@ -823,5 +820,15 @@ summary {
   from {
     transform: translateY(70px);
     opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .queue-item,
+  progress::-webkit-progress-value {
+    transition: none;
+  }
+  .queue-item:active {
+    scale: 1;
   }
 }

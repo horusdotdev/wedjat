@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   CalendarClock,
   Check,
@@ -45,9 +46,10 @@ function value(item: Item, key: (typeof scopeKeys)[number]) {
 }
 export const isReviewed = (session: Review, item: Item) => {
   const reply = session.reply(item);
-  return reply.decision !== "defer" && !!describe(reply);
+  return reply.decision !== "defer" && (!!describe(reply) || session.requested(item));
 };
-export const isOpen = (session: Review, item: Item) => !describe(session.reply(item));
+export const isOpen = (session: Review, item: Item) =>
+  !describe(session.reply(item)) && !session.requested(item);
 export function filtered(session: Review, filters: Filters): Item[] {
   const query = filters.query?.trim().toLowerCase();
   return session.snapshot.items.filter((item) => {
@@ -183,8 +185,16 @@ export function Queue({
 }) {
   const all = session.snapshot.items;
   const groups = new Map<string, Item[]>();
+  const titles = new Map<string, Set<string>>();
+  const duplicates = new Set<string>();
   for (const item of items) {
-    if (!groups.has(item.section)) groups.set(item.section, []);
+    if (!groups.has(item.section)) {
+      groups.set(item.section, []);
+      titles.set(item.section, new Set());
+    }
+    const seen = titles.get(item.section)!;
+    if (seen.has(item.title)) duplicates.add(item.title);
+    seen.add(item.title);
     groups.get(item.section)!.push(item);
   }
   const reviewed = items.filter((i) => isReviewed(session, i)).length;
@@ -230,7 +240,6 @@ export function Queue({
             <h3>{section}</h3>
             {rows.map((item) => {
               const reply = session.reply(item),
-                Icon = symbols[item.kind],
                 active = item.id === current?.id;
               const status = session.status(itemKey(item));
               const alert = status === "Conflict" || status === "Save failed";
@@ -240,29 +249,25 @@ export function Queue({
                   (item.revision > 1 && prior.has(item.id)
                     ? "Changed"
                     : item.finding?.severity || "");
-              const duplicate = rows.some((other) => other !== item && item.title === other.title);
-              const subtitle = [duplicate ? context(item) : "", text].filter(Boolean).join(" · ");
+              const duplicate = duplicates.has(item.title);
+              const subtitle = [
+                duplicate ? context(item) : "",
+                text,
+                session.requested(item) ? "Request sent" : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
-                <button
+                <QueueItem
                   key={item.id}
-                  className="queue-item"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => go(item)}
-                  title={item.title + " · " + context(item)}
-                >
-                  <Icon />
-                  <span>
-                    {item.title}
-                    {subtitle && <small className={alert ? "error" : ""}>{subtitle}</small>}
-                  </span>
-                  {reply.decision === "defer" ? (
-                    <CalendarClock />
-                  ) : (
-                    <span className={"status-dot" + (isReviewed(session, item) ? " done" : "")}>
-                      {isReviewed(session, item) && <Check />}
-                    </span>
-                  )}
-                </button>
+                  item={item}
+                  go={go}
+                  active={active}
+                  deferred={reply.decision === "defer"}
+                  reviewed={isReviewed(session, item)}
+                  subtitle={subtitle}
+                  alert={alert}
+                />
               );
             })}
           </section>
@@ -285,3 +290,42 @@ export function Queue({
     </nav>
   );
 }
+
+const QueueItem = memo(function QueueItem({
+  item,
+  go,
+  active,
+  deferred,
+  reviewed,
+  subtitle,
+  alert,
+}: {
+  item: Item;
+  go: (item: Item) => void;
+  active: boolean;
+  deferred: boolean;
+  reviewed: boolean;
+  subtitle: string;
+  alert: boolean;
+}) {
+  const Icon = symbols[item.kind];
+  return (
+    <button
+      className="queue-item"
+      aria-current={active ? "page" : undefined}
+      onClick={() => go(item)}
+      title={item.title + " · " + context(item)}
+    >
+      <Icon />
+      <span>
+        {item.title}
+        {subtitle && <small className={alert ? "error" : ""}>{subtitle}</small>}
+      </span>
+      {deferred ? (
+        <CalendarClock />
+      ) : (
+        <span className={"status-dot" + (reviewed ? " done" : "")}>{reviewed && <Check />}</span>
+      )}
+    </button>
+  );
+});

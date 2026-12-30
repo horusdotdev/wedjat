@@ -8,6 +8,7 @@ import {
   humanError,
   itemKey,
   ready,
+  sameFeedback,
   targetKey,
   type Reply,
   type Review,
@@ -26,7 +27,7 @@ function Details({ reply, item }: { reply: Feedback; item?: Item }) {
       {reply.note && <p className="preserve">{reply.note}</p>}
       {reply.request && (
         <p className="preserve">
-          Request {reply.request.count} variants
+          Request {reply.request.count} {reply.request.count === 1 ? "variant" : "variants"}
           {reply.request.variantId
             ? " of " +
               (item?.variants.find((v) => v.id === reply.request?.variantId)?.title ??
@@ -59,9 +60,12 @@ export function FeedbackSheet({
 }: DialogProps & { sent: (receipt: Submission) => void }) {
   // Capture exactly what was shown. A late save must not enter this batch.
   const [entries] = useState<Reply[]>(() => session.batch?.entries ?? session.sendable);
-  const [selected, setSelected] = useState(() => new Set(entries.map(targetKey)));
+  const [selected, setSelected] = useState(
+    () => new Set(entries.length === 1 || session.batch ? entries.map(targetKey) : []),
+  );
   const batch = entries.filter((d) => selected.has(targetKey(d)));
   const blocked = [...session.pending.values()];
+  const stale = !session.batch && batch.some((d) => session.stale(d));
   return (
     <Sheet title="Send feedback" close={close} locked={session.sending}>
       {session.batch && !session.sending && (
@@ -101,9 +105,15 @@ export function FeedbackSheet({
               }}
             />
             <Entry draft={draft} session={session} />
+            {!session.batch && session.stale(draft) && <span className="error">Changed</span>}
           </label>
         );
       })}
+      {stale && !session.submitError && (
+        <p className="error" role="alert">
+          Uncheck changed drafts to send the rest, or reopen to review the updates.
+        </p>
+      )}
       {session.submitError && (
         <p className="error" role="alert">
           {session.submitError}
@@ -115,7 +125,7 @@ export function FeedbackSheet({
         </Press>
         <Press
           className="primary"
-          disabled={!batch.length || session.sending}
+          disabled={!batch.length || session.sending || stale}
           onPress={async () => {
             const receipt = await session.submit(batch);
             if (receipt) sent(receipt);
@@ -125,7 +135,9 @@ export function FeedbackSheet({
             ? "Sending…"
             : session.batch
               ? "Retry delivery"
-              : "Send " + batch.length + (batch.length === 1 ? " change" : " changes")}
+              : !batch.length
+                ? "Select changes"
+                : "Send " + batch.length + (batch.length === 1 ? " change" : " changes")}
         </Press>
       </div>
     </Sheet>
@@ -200,33 +212,74 @@ export function Revisions({
     </Sheet>
   );
 }
+// Dialog input belongs to the exact draft the reviewer saw on opening.
+// A local save acknowledgement may advance its version without changing it.
+function useDialogDraft(session: Review, item: Item) {
+  const [base] = useState(() => session.reply(item));
+  const changed = () => {
+    const current = session.reply(item);
+    const conflict = session.pending.get(itemKey(item))?.conflict;
+    return (
+      conflict !== undefined || (current.version !== base.version && !sameFeedback(current, base))
+    );
+  };
+  return {
+    base,
+    stale: changed(),
+    apply: (fields: Feedback) => {
+      if (changed()) return false;
+      session.edit(item, fields);
+      return true;
+    },
+  };
+}
+function ChangedDraft() {
+  return (
+    <p className="error" role="alert">
+      This draft changed in another session. Copy any instructions you need, then close and reopen
+      to review the latest draft.
+    </p>
+  );
+}
+
 export function Request({
   session,
   item,
   active,
   close,
 }: DialogProps & { item: Item; active?: string }) {
-  const draft = session.reply(item);
+  const { base: draft, stale, apply } = useDialogDraft(session, item);
   const [text, setText] = useState(draft.request?.text ?? "");
   const [count, setCount] = useState(draft.request?.count ?? 2);
+  const available = item.variants.filter((v) => ready(item, v.id));
   const [target, setTarget] = useState(
-    draft.request?.variantId ??
-      item.variants.find((v) => v.role === "after")?.id ??
-      active ??
-      draft.choices?.[0] ??
-      item.variants[0]?.id ??
-      "",
+    () =>
+      [
+        draft.request?.variantId,
+        active,
+        item.variants.find((v) => v.role === "after")?.id,
+        draft.choices?.[0],
+        available[0]?.id,
+      ].find((id) => id && ready(item, id)) ?? "",
   );
   return (
     <Sheet title="Request variants" close={close}>
-      <h3>{item.title}</h3>
-      {item.variants.length > 1 && (
+      <div className="stack">
+        <h3>{item.title}</h3>
+        <small>{context(item)}</small>
+      </div>
+      {item.variants.length > 0 && (
         <label className="field">
           Based on
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Entire screen</option>
             {item.variants.map((v) => (
-              <option key={v.id} value={v.id}>
+              <option key={v.id} value={v.id} disabled={!ready(item, v.id)}>
+                {v.role && v.role !== "option" && v.title.toLowerCase() !== v.role
+                  ? v.role === "before"
+                    ? "Before · "
+                    : "After · "
+                  : ""}
                 {v.title}
               </option>
             ))}
@@ -256,12 +309,12 @@ export function Request({
       <p className="muted">
         Included with your next feedback. Your current decision stays in place.
       </p>
+      {stale && <ChangedDraft />}
       <div className="sheet-actions">
-        {draft.request ? (
+        {draft.request && !stale ? (
           <Press
             onPress={() => {
-              session.edit(item, { request: undefined });
-              close();
+              if (apply({ request: undefined })) close();
             }}
           >
             Remove request
@@ -271,12 +324,10 @@ export function Request({
         )}
         <Press
           className="primary"
-          disabled={!Number.isInteger(count) || count < 1 || count > 100}
+          disabled={stale || !Number.isInteger(count) || count < 1 || count > 100}
           onPress={() => {
-            session.edit(item, {
-              request: { text, count, ...(target ? { variantId: target } : {}) },
-            });
-            close();
+            if (apply({ request: { text, count, ...(target ? { variantId: target } : {}) } }))
+              close();
           }}
         >
           {draft.request ? "Update request" : "Add request"}
@@ -310,6 +361,12 @@ function exportPending(session: Review) {
 export function Recovery({ session, close }: DialogProps) {
   return (
     <Sheet title="Pending edits" close={close}>
+      {session.revoked && (
+        <p role="status">
+          Export your pending edits before leaving. Reopen your original reviewer invitation or ask
+          for a new one.
+        </p>
+      )}
       {!session.journal.available && (
         <p className="error">
           Browser storage unavailable. Keep this tab open or export pending edits before leaving.
@@ -319,7 +376,7 @@ export function Recovery({ session, close }: DialogProps) {
       {[...session.pending].map(([key, p]) => (
         <div className="recovery" key={key}>
           <Entry session={session} draft={p.draft} />
-          {p.conflict !== undefined ? (
+          {session.revoked ? null : p.conflict !== undefined ? (
             <>
               <p>Another session changed this draft.</p>
               <div className="entry">
@@ -475,7 +532,8 @@ export function Flow({
   );
 }
 export function Mix({ session, item, close }: DialogProps & { item: Item }) {
-  const [choices, setChoices] = useState(session.reply(item).choices ?? []);
+  const { base, stale, apply } = useDialogDraft(session, item);
+  const [choices, setChoices] = useState(base.choices ?? []);
   return (
     <Sheet title="Combine designs" close={close}>
       {item.variants.map((v) => (
@@ -494,6 +552,7 @@ export function Mix({ session, item, close }: DialogProps & { item: Item }) {
         </label>
       ))}
       <p className="muted">Use your note to describe what to keep from each design.</p>
+      {stale && <ChangedDraft />}
       <div className="sheet-actions">
         <Press onPress={close}>
           <X />
@@ -501,10 +560,9 @@ export function Mix({ session, item, close }: DialogProps & { item: Item }) {
         </Press>
         <Press
           className="primary"
-          disabled={!choices.length}
+          disabled={stale || !choices.length}
           onPress={() => {
-            session.edit(item, { decision: "choose", choices });
-            close();
+            if (apply({ decision: "choose", choices })) close();
           }}
         >
           Choose {choices.length}
