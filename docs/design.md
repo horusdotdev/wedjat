@@ -6,7 +6,9 @@ Design proposal · [Language](../CONTEXT.md) · [Delivery plan](plan.md)
 
 A coordinator starts a local review, invites producers and shares one private link through a host such as T3 Code. Reviewers can send partial feedback, leave and return. The host can change without changing the review's identity. No mandatory hosted infrastructure or harness configuration.
 
-One horizontally scrolling comparison works across phone, tablet, unfolded and desktop layouts. Keep alternative previews legible and interactive. Keep the note and global Send feedback action together. A reviewer can choose across a flow, mix choices by screen, approve or discard a standalone proposal, judge findings, and separately approve resulting changes. Requesting alternatives never clears a decision.
+Multi-variant concepts and flows open on a self-paced visual overview. The coordinator can publish one per review. Each direction pairs one still with a short explanation. The existing note and Send feedback action target the overview as a whole. It needs no decision, stays outside progress counts and bulk actions, and can be skipped.
+
+Give each product screen or placement a separate item. Reserve interactive Preview controls for states reachable within that screen. One horizontally scrolling comparison works across phone, tablet, unfolded and desktop layouts. Keep alternative previews legible and interactive. Keep the note and global Send feedback action together. A reviewer can choose across a flow, mix choices by screen, approve or discard a standalone proposal, judge findings, and separately approve resulting changes. Requesting alternatives never clears a decision.
 
 Agents use JavaScript code mode. A shared Wedjat skill handles discovery, installation and operations. Domain skills own the evidence and questions. The orchestrator owns delegation, signaling and waking agents.
 

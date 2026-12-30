@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="wedjat-screen" content="details" data-label="Trip details" />
+    <meta name="wedjat-screen" content="ticket" data-label="Ticket" />
+    <meta name="wedjat-theme" content="light dark" />
+    <title>Share your journey</title>
+    <style>
+      :root {
+        color-scheme: light;
+        background: #f7f8f2;
+        color: #172f29;
+        --accent: #136852;
+        --line: #91a99f;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        background: #10241f;
+        color: #f1f5ec;
+        --accent: #94e5c4;
+        --line: #618679;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        overflow-wrap: anywhere;
+      }
+      header {
+        color: var(--accent);
+        font-weight: 700;
+      }
+      h1 {
+        margin: 10px 0 24px;
+        font-size: 30px;
+        line-height: 1.15;
+      }
+      input {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin-top: 6px;
+        padding: 12px;
+        font: inherit;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        outline-color: var(--accent);
+      }
+      p {
+        margin: 12px 0;
+      }
+      .options {
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        flex: 1;
+        font: inherit;
+        padding: 10px;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: inherit;
+        border-radius: 24px;
+      }
+      button[aria-pressed="true"] {
+        background: var(--accent);
+        color: #fff;
+      }
+      :root[data-theme="dark"] button[aria-pressed="true"] {
+        color: #10241f;
+      }
+      section {
+        margin: 20px 0;
+        border-block: 1px solid var(--line);
+      }
+    </style>
+  </head>
+  <body>
+    <header>Sevilla → Madrid · 12 June</header>
+    <main>
+      <h1>What will you send?</h1>
+      <div class="options">
+        <button id="details" aria-pressed="true">Trip details</button>
+        <button id="ticket" aria-pressed="false">Ticket</button>
+      </div>
+      <section>
+        <p><strong>Arrives in Madrid at 11:02</strong></p>
+        <p>Includes the route and times only. Your tickets stay private.</p>
+      </section>
+      <section hidden>
+        <p><strong>Nico’s ticket · Coach 4 · Seat 12B</strong></p>
+        <p>Includes the boarding code for this seat. Your ticket stays private.</p>
+      </section>
+      <label>
+        Add a message
+        <input type="text" placeholder="See you there!" maxlength="80" />
+      </label>
+    </main>
+    <script>
+      const buttons = document.querySelectorAll("button");
+      const sections = document.querySelectorAll("section");
+      function show(id) {
+        buttons.forEach((button, index) => {
+          const selected = id === button.id;
+          button.setAttribute("aria-pressed", String(selected));
+          sections[index].hidden = !selected;
+        });
+      }
+      buttons.forEach((button) => button.addEventListener("click", () => show(button.id)));
+      // Theme changes carry the last host selection. Keep any local button choice.
+      let preview = window.wedjat?.screen;
+      show(preview || "details");
+      window.addEventListener("wedjatchange", ({ detail }) => {
+        if (detail.screen !== preview) show(detail.screen);
+        preview = detail.screen;
+      });
+    </script>
+  </body>
+</html>

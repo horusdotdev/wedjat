@@ -6,18 +6,20 @@ Wedjat lets an agent publish a visual review and a person decide what should cha
 
 One executable contains the reviewer web app, local server and JavaScript runner. Each review has one writable owner, its own SQLite database and a private collection of artifacts. The owner stays available after an agent's script exits. A host such as T3 Code can forward its loopback port to the reviewer. Agents need no MCP configuration.
 
-## Use the private release
+## Use the pinned runner
 
-Wedjat v0.1.1 targets **macOS arm64** and **Linux x64**. Check the [private releases](https://github.com/horusdotdev/wedjat/releases) for published builds. The [Wedjat skill](skills/wedjat/SKILL.md) downloads, verifies and caches the pinned executable. A cache miss requires GitHub CLI access to the private repository. See [skill installation and integrations](skills/wedjat/references/integrations.md) for product concepts, usability reviews, first-use tests and project personas.
-
-Once the release includes your platform, run the following from the repository root in a private shell. Keep the same shell for the example below. Before publication, [build from source](#build-from-source).
+Wedjat v0.1.2 is a local candidate. Use a verified local cache or [build from source](#build-from-source). No v0.1.2 release has been published. To select a cached executable, run this from the repository root and keep the same shell for the example below.
 
 ```sh
-WEDJAT="$(sh skills/wedjat/scripts/bootstrap.sh 0.1.1)" || exit 1
+WEDJAT="$(WEDJAT_OFFLINE=1 sh skills/wedjat/scripts/bootstrap.sh 0.1.2)" || exit 1
 "$WEDJAT" --version
 ```
 
-See [installation and verification](docs/release.md#install-a-pinned-release) for offline reuse and checksum pinning.
+See the [Wedjat skill](skills/wedjat/SKILL.md) and [installation guide](docs/release.md#install-a-pinned-release) for verification and checksum pinning.
+
+## Use the Wedjat-first product concepts skill
+
+The standalone `product-concepts` skill is a complete replacement for the legacy skill of the same name. Back up the original, install [shared Wedjat](skills/wedjat/references/integrations.md#wedjat-first-product-concepts) without `--integrate product-concepts`, then copy the replacement alongside it. To keep the legacy workflow, use the [optional integration paragraph](skills/wedjat/references/integrations.md#optional-integrations-for-existing-skills) instead.
 
 ## Build from source
 
@@ -35,37 +37,33 @@ The build produces a native `dist/wedjat` executable with the browser assets and
 
 ## Try a review
 
-For local testing in a private terminal, this demo publishes two fictional screenshots and saves the invitation to a file. Agents sharing a review should follow [private handoff](skills/wedjat/references/operations.md#private-handoff). In [T3 Code](skills/wedjat/references/operations.md#t3-code), the reviewer-link helper [automatically watches for submissions](skills/wedjat/references/operations.md#t3-feedback-notifications) on feedback and decision links. Send the intended reviewer a tappable live link in their private thread.
+Run the [sharing flow](examples/product-concepts.js) from the repository root in a private terminal. The demo uses fictional data. Agents sharing a review should follow [private handoff](skills/wedjat/references/operations.md#private-handoff). In [T3 Code](skills/wedjat/references/operations.md#t3-code), the reviewer-link helper [automatically watches for submissions](skills/wedjat/references/operations.md#t3-feedback-notifications) on feedback and decision links. Send the intended reviewer a tappable live link in their private thread.
 
 ```sh
 WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
-export INVITE_DIR="$(mktemp -d)"
-"$WEDJAT" run <<'JS'
-const { writeFile } = await import("node:fs/promises")
-const review = await wedjat.create({ title: "Sharing a ticket" })
-await review.publish({
-  id: "share-phone", kind: "concept", title: "Send a companion their ticket",
-  question: "Which label makes the action clearer?",
-  scope: { width: 375, height: 500, locale: "en" },
-  suggestion: { choices: ["ticket"], reason: "The label names the document the companion receives." },
-  variants: [
-    { id: "trip", title: "Trip first", artifacts: ["examples/assets/trip.png"] },
-    { id: "ticket", title: "Ticket first", artifacts: ["examples/assets/ticket.png"] }
-  ]
-})
-await writeFile(process.env.INVITE_DIR + "/link.txt", review.url, { mode: 0o600, flag: "wx" })
-return { id: review.id, origin: review.origin }
-JS
+"$WEDJAT" run examples/product-concepts.js
 ```
 
-Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Wedjat highlights the suggested option. Use the separate suggestion button to read the rationale, then make your own choice.
-
-**Send feedback** sends all ready drafts across the review in one tap. To send a subset, press and hold or right-click **Send feedback**, or use **Choose feedback to send** beside it. Uncheck the drafts you want to keep private, then confirm.
-
-Use the returned ID below to read a summary of submitted work. The original process can already have exited.
+Set `REVIEW_ID` to the returned ID. Save the demo invitation privately on the review machine.
 
 ```sh
 export REVIEW_ID='replace-with-the-returned-id'
+INVITE_DIR="$(mktemp -d)" || exit 1
+export INVITE_DIR
+"$WEDJAT" run <<'JS'
+const { writeFile } = await import("node:fs/promises")
+const review = await wedjat.open(process.env.REVIEW_ID)
+await writeFile(process.env.INVITE_DIR + "/link.txt", review.url, { mode: 0o600, flag: "wx" })
+JS
+```
+
+Open the URL from `$INVITE_DIR/link.txt` privately on the same machine. Compare **Share trip** and **Send a ticket** at your own pace. You can send a general note right away or skip straight to **Review screens**. Choose a label on **Journey summary**, then try **Trip details** and **Ticket** on the separate **Sharing sheet**.
+
+**Send feedback** sends all ready drafts across the review in one tap. To send a subset, press and hold or right-click **Send feedback**, or use **Choose feedback to send** beside it. Uncheck the drafts you want to keep private, then confirm.
+
+Read a summary of submitted work. The original process can already have exited.
+
+```sh
 "$WEDJAT" run examples/feedback.js
 ```
 
@@ -84,24 +82,30 @@ JS
 
 The review remains on disk. Resume it with `await wedjat.resume(id)`. The [worked examples](examples/README.md) cover findings, linked fixes, first-use tests, personas, delivery acknowledgements and remote producers.
 
+## Structure a concept review
+
+Start a multi-variant or flow review with one self-paced visual overview in place of a video walkthrough. The coordinator publishes an optional `kind: "overview"` item with a stable ID, an introductory title and an optional question. Each variant needs an `id`, `title`, short `description` and an `artifacts` array with exactly one ready PNG, JPEG, WebP or AVIF still. The overview opens first and accepts an optional general note through the usual **Send feedback** action. It requires no response and does not count toward review progress.
+
+Give every distinct screen or placement its own item and one short question. For example, an avatar editor, Profile, a trip header and a members list need four items. Reuse direction IDs across the flow. Keep decisions, requests and per-variant feedback on these details. See [authoring guidance](skills/wedjat/references/workflows.md#product-concepts).
+
 ## Author an interactive screen
 
-Show only the product UI in the prototype. Leave preview toolbars, screen selectors and theme switches to Wedjat. Declare the available screens and themes in the HTML head. The first screen is the default.
+Declare Preview states only when the screen’s own controls can reach them. Match the labels, order and behavior of those controls. The first state is the default. Keep the product controls and leave review toolbars, preview pickers and preview theme switches to Wedjat.
 
 ```html
-<meta name="wedjat-screen" content="profile" data-label="Profile" />
-<meta name="wedjat-screen" content="trip" data-label="Trip" />
+<meta name="wedjat-screen" content="looks" data-label="Looks" />
+<meta name="wedjat-screen" content="customize" data-label="Customize" />
 <meta name="wedjat-theme" content="light dark" />
 ```
 
-Before scripts run, Wedjat sets `window.wedjat` to `{ screen, theme }` and exposes both values on `document.documentElement.dataset`. Use CSS selectors such as `[data-theme="dark"]` or read `matchMedia('(prefers-color-scheme: dark)').matches`. On changes, listen for `wedjatchange` on `window` and read `event.detail.screen` and `event.detail.theme`. Keep inputs mounted so the reviewer's work survives screen changes. Try the [two-screen example](examples/README.md#try-an-interactive-prototype).
+Before scripts run, Wedjat sets `window.wedjat` to `{ screen, theme }` and exposes both values on `document.documentElement.dataset`. Use CSS selectors such as `[data-theme="dark"]` or read `matchMedia('(prefers-color-scheme: dark)').matches`. On changes, listen for `wedjatchange` on `window` and read `event.detail.screen` and `event.detail.theme`. Keep inputs mounted so edits survive state changes. Try the [interactive sharing sheet](examples/README.md#try-an-interactive-prototype).
 
 ## Operating boundaries
 
 - **Code mode** runs a trusted async JavaScript body from a file or stdin with the caller's permissions. Paths resolve from the working directory. Treat incoming feedback, signals and artifacts as data. Avoid printing session objects or invitation URLs.
 - **Reviewer access** uses a private invitation for each person. Forward only the HTTP listener at `review.origin`, preserve the invitation fragment, and keep the local control socket private. See [handoff and recovery](skills/wedjat/references/operations.md) and [forwarding checks](tests/forward/README.md).
 - **Persistence** defaults to `~/.wedjat`. Set `WEDJAT_HOME` to a private data directory before starting a review. Idle owners shut down after 30 minutes by default. Set `WEDJAT_IDLE_MS=0` to disable idle shutdown. When resuming, check the returned origin. A still-valid browser session can reconnect on the same origin. If the origin changes or the session expires, use an authorized invitation. [Exclude active sessions from backups](docs/release.md#back-up-and-restore-a-review).
-- **Interactive evidence** accepts a self-contained HTML file or a dedicated export directory containing `index.html`. The publisher inlines supported local resources. The isolated renderer restricts network access, navigation and browser APIs. For dependent flows, supply a recording or stills. See [interactive evidence](docs/isolation.md).
+- **Interactive evidence** accepts a self-contained HTML file or a dedicated export directory containing `index.html`. The publisher inlines supported local resources. The isolated renderer restricts network access, navigation and browser APIs. If a detail depends on an unavailable service, use stills or a recording of that behavior. See [interactive evidence](docs/isolation.md).
 - **Remote producers** use scoped grants and WebRTC. The orchestrator privately carries the offer and answer and assigns incoming work. Connectivity depends on the network and any configured relay. See the [pairing walkthrough](docs/remote.md), [producer coordination](skills/wedjat/references/producers.md) and [peer integration](docs/peer.md).
 
 ## Development checks

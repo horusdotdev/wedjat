@@ -12,35 +12,33 @@ The iframe uses the original target dimensions. Apply zoom in a surrounding elem
 
 ## Screen and theme controls
 
-Add opt-in metadata to the prototype head. The reviewer shows the screen picker when multiple screens are available. The first declared screen is the default. Keep IDs stable across alternatives to switch them together. The theme switch appears when both light and dark are declared.
+Give each product screen and placement its own review item. For example, show an avatar editor, Profile, a trip header and a members list separately. Keep the product controls and remove any review toolbar from the prototype.
+
+Add opt-in metadata to the prototype head for states reachable through controls on that same screen. The editor’s **Looks** and **Customize** tabs can share a Preview selector. Match their labels, order and behavior. Wedjat shows the selector for multiple states and defaults to the first. Keep IDs stable across alternatives to switch them together. The theme switch appears when both light and dark are declared.
 
 ```html
-<meta name="wedjat-screen" content="editor" data-label="Editor" />
-<meta name="wedjat-screen" content="profile" data-label="Profile" />
+<meta name="wedjat-screen" content="looks" data-label="Looks" />
+<meta name="wedjat-screen" content="customize" data-label="Customize" />
 <meta name="wedjat-theme" content="light dark" />
 <style>
   :root[data-theme="dark"] {
     background: #222;
     color: white;
   }
-  :root[data-screen="profile"] #editor,
-  :root[data-screen="editor"] #profile {
-    display: none;
-  }
 </style>
 ```
 
-`InteractivePreview` accepts optional `screen` and `theme` props. Before any prototype script runs, the worker exposes `window.wedjat` with these values. The root element receives `data-screen` and `data-theme` when supplied. Explicit themes also set the root's `color-scheme` and toggle its `dark` class. Changing a prop updates these in place and dispatches a `wedjatchange` event on the virtual window. Keep user edits outside the render function so the prototype can draw the next screen without discarding them.
+`InteractivePreview` accepts optional `screen` and `theme` props. Before any prototype script runs, the worker exposes `window.wedjat` with these values. The root element receives `data-screen` and `data-theme` when supplied. Explicit themes also set the root's `color-scheme` and toggle its `dark` class. Changing a prop updates these in place and dispatches a `wedjatchange` event on the virtual window. Use the same handler for product controls and Preview changes. The bridge sends settings into the prototype only. A product interaction does not update the host selector. Keep inputs mounted so edits survive state and theme changes. See the [working example](../examples/assets/share.html).
 
 ```js
 function render({ screen, theme }) {
-  // Update the visible screen and theme using the existing draft.
+  // Update the visible state and theme using the existing draft.
 }
 render(window.wedjat);
 window.addEventListener("wedjatchange", (event) => render(event.detail));
 ```
 
-For script-based preferences, `matchMedia` supports simple `prefers-color-scheme` and `prefers-reduced-motion` queries and change listeners. CSS media queries retain browser preferences. Use the root's data attributes for host-controlled styles. Prototypes without metadata keep their own controls.
+For script-based preferences, `matchMedia` supports simple `prefers-color-scheme` and `prefers-reduced-motion` queries and change listeners. CSS media queries retain browser preferences. Use the root's data attributes for host-controlled styles. Omit Preview metadata when there is only one state.
 
 ## Publication
 

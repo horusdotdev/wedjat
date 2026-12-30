@@ -2,7 +2,7 @@
 
 ## Private handoff
 
-The default `review.url` carries a decision grant. Treat it and every invitation as credentials. Issue a separate invitation per person with a unique, stable author ID. Choose `view` for inspection, `feedback` for comments or requests, and `decide` only for an authorized human decision maker. Set access explicitly because the default is `decide`. An item allow-list excludes later items such as linked fixes.
+The default `review.url` carries a decision grant. Treat it and every invitation as credentials. Issue a separate invitation per person with a unique, stable author ID. Choose `view` for inspection, `feedback` for comments or requests, and `decide` only for an authorized human decision maker. Set access explicitly because the default is `decide`. An item allow-list excludes later items such as linked fixes. Include the overview ID when the reviewer should see all its directions and give an overall note.
 
 Deliver the invitation only to the intended reviewer. Their private reply is an appropriate place for a requested link. Keep it out of shared threads, producer prompts, command arguments, logs and reports. Forward only the HTTP listener at `review.origin`. Keep the control socket private and the listener on loopback.
 
@@ -30,7 +30,7 @@ const link = new URL(
     author: "design-reader",
     access: "feedback",
     expiresAt: Date.now() + 86400000,
-    itemIds: ["ticket-en-phone"],
+    itemIds: ["sharing", "ticket-en-phone"],
   }),
 );
 link.hostname = "localhost";
@@ -74,7 +74,7 @@ if (!file?.startsWith("/") || route.pathname !== "/" || route.search || route.ha
 }
 const invite = await review.invite({
   author: "design-reader", access: "feedback",
-  expiresAt: Date.now() + 86400000, itemIds: ["ticket-en-phone"]
+  expiresAt: Date.now() + 86400000, itemIds: ["sharing", "ticket-en-phone"]
 })
 try {
   route.hash = new URL(invite).hash
@@ -94,7 +94,7 @@ Check access through the actual route using a separate test invitation. Verify m
 ## Delivery and revisions
 
 1. Keep a private cursor per review and recipient. Use `feedback.read({ since, limit: 50 })` on the session or `feedback.wait({ since, timeout: 15000 })` for a bounded wait in milliseconds. An empty page means no submissions were returned. Resume on the next host wake-up.
-2. Process each submission in cursor order. Check author, item, revision, optional variant and `entry.changed`. A changed field can be absent after removal. `previousSubmissionId` and `noteOrigin` distinguish history from new instructions. Interpret a new note separately from any carried decision. Check `review.history(itemId)` if evidence changed.
+2. Process each submission in cursor order. Check author, item, revision, optional variant and `entry.changed`. A changed field can be absent after removal. `previousSubmissionId` and `noteOrigin` distinguish history from new instructions. Treat an overview note as general feedback, with no decision or request attached. Interpret a new detail note separately from any carried decision. Check `review.history(itemId)` if evidence changed.
 3. Durably record the submission and any work to dispatch before calling `await review.feedback.ack(submission.id)`. This records receipt only. Deduplicate deliveries by submission ID and alternative requests by `requestId`. Save the returned **page cursor** after the entire page is handled, then read the next page. If interrupted, replay from the previous checkpoint. Acknowledgement does not filter rereads.
 4. For a requested variant, preserve its request ID and publish alongside the original. Use the observed revision as `parent` and send only changed variants. Use a new item ID for a different scope or kind. A conflict calls for inspecting the latest evidence and reconciling changes before retrying. Do not resubmit a stale snapshot.
 

@@ -8,7 +8,11 @@ Wedjat is a place for people to judge visual work and for agents to act on submi
 
 **Section** — An agent-defined group of related items within a review.
 
-**Item** — One question that can be answered independently, such as which design to pursue, whether to address a finding, or whether a change is satisfactory.
+**Item** — A unit of review with its own identity, evidence, revisions and feedback. Each distinct product screen or placement has its own item and question.
+
+**Overview** — An optional opening item published by the coordinator. It introduces the directions with a still and a short explanation for each. Reviewers can send a general note before visiting any screen. The overview takes no decisions, requests or per-variant feedback.
+
+**Preview state** — A view reachable through controls within one product screen, such as Looks or Customize in an editor. The editor and the profile displaying its result are separate items.
 
 **Scope** — The circumstances a decision covers, including state, sheet, theme, locale, target viewport and orientation. The reviewer's own device and appearance preferences are separate.
 

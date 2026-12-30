@@ -4,7 +4,9 @@ The coordinator owns one review, sets the scope and checks the published result.
 
 ## Assign the comparison
 
-Give each producer the review ID, item ID, assigned variant ID, target scope, matched scenario and evidence requirements. Share only necessary project context. Reserve expected variants with `status: "pending", artifacts: []`. Omit `producer` on an unclaimed slot. If work fails, keep the slot visible as `failed`. Leave ready siblings alone.
+Assign producers to detail items only. Give each producer the review ID, item ID, assigned variant ID, target scope, matched scenario and evidence requirements. For a [concept overview](workflows.md#product-concepts), collect one representative still and a short explanation per direction. Only the coordinator publishes the overview once the stills are ready.
+
+Share only necessary project context. Reserve expected detail variants with `status: "pending", artifacts: []`. Omit `producer` on an unclaimed slot. If work fails, keep the slot visible as `failed`. Leave ready siblings alone.
 
 For a trusted local contributor sharing the same user and data directory, `wedjat.open(id)` gives coordinator access. Use a scoped peer grant when the producer needs narrower authority. Never send the owner directory, reviewer invitation or executable source as a way to connect.
 

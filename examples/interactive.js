@@ -1,10 +1,13 @@
-const review = await wedjat.create({ title: "Demo · Shared trips" });
+// A standalone proposal needs only the screen under review.
+const review = await wedjat.create({ title: "Demo · Sharing a journey" });
 const { items } = await review.publish({
-  id: "display-name",
+  id: "share-sheet",
   kind: "proposal",
-  title: "Traveler profile",
-  question: "Is it clear which name your travel companions will see on the trip?",
-  scope: { locale: "en", width: 375, height: 480 },
-  variants: [{ id: "profile", title: "Shared name", artifacts: ["examples/assets/profile.html"] }],
+  title: "Sharing sheet",
+  question: "Is it clear what the recipient will get?",
+  scope: { locale: "en", width: 375, height: 500, sheet: "Share" },
+  variants: [
+    { id: "picker", title: "Choose what to send", artifacts: ["examples/assets/share.html"] },
+  ],
 });
 return { id: review.id, origin: review.origin, revision: items[0].revision };
