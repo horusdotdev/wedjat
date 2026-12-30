@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
+import { rawArtifactHeaders } from "../isolation/server";
 
 interface FileInfo {
   path: string;
@@ -16,18 +17,8 @@ function byteRange(header: string, size: number) {
 }
 
 export function evidenceResponse(request: Request, { path, mime, size }: FileInfo) {
-  // Even a direct navigation to uploaded active content must never inherit app privileges.
-  const passive = /^(image\/(png|jpeg|gif|webp|avif)|video\/(mp4|quicktime|webm))$/.test(mime);
-  const headers = new Headers({
-    "Accept-Ranges": "bytes",
-    "Cache-Control": "private, no-store",
-    "Content-Type": passive || mime === "image/svg+xml" ? mime : "application/octet-stream",
-    "Content-Security-Policy":
-      "sandbox; default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
-    "Cross-Origin-Resource-Policy": "same-origin",
-    "X-Content-Type-Options": "nosniff",
-  });
-  if (!passive) headers.set("Content-Disposition", "attachment");
+  const headers = rawArtifactHeaders(mime);
+  headers.set("Accept-Ranges", "bytes");
   const range = request.headers.get("range");
   const slice = range ? byteRange(range, size) : undefined;
   if (range && !slice) {
