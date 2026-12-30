@@ -126,7 +126,14 @@ export class PeerOwner {
     check(!this.closed && typeof credential === "string" && credential.length > 0, "INVALID_GRANT");
     const peerId = randomUUID();
     this.grants.push({ peerId, credential, generation: 0 });
-    return this.renew(peerId, ttlMs);
+    try {
+      return await this.renew(peerId, ttlMs);
+    } catch (error) {
+      this.grants = this.grants.filter((g) => g.peerId !== peerId);
+      this.sessions.delete(peerId);
+      this.persist();
+      throw error;
+    }
   }
   async renew(peerId: string, ttlMs = 120000): Promise<PeerOffer> {
     check(Number.isSafeInteger(ttlMs) && ttlMs > 0 && ttlMs <= 86400000, "INVALID_TTL");
@@ -136,9 +143,9 @@ export class PeerOwner {
     const session: Session = { link };
     this.sessions.set(peerId, session);
     grant.generation++;
-    this.persist();
     try {
       await previous?.link.close();
+      this.persist();
       const sdp = await link.local("offer");
       const offer = signed<PeerOffer>(this.key, {
         type: "offer",
@@ -152,7 +159,7 @@ export class PeerOwner {
         expiresAt: Date.now() + ttlMs,
         signature: "",
       });
-      session.offer = offer;
+      session.offer = { ...offer };
       link.arm(ttlMs, "offered");
       return offer;
     } catch (e) {
@@ -201,8 +208,11 @@ export class PeerOwner {
     const grant = this.grant(peerId);
     grant.revoked = true;
     grant.credential = "";
-    this.persist();
-    await this.sessions.get(peerId)?.link.close("revoked");
+    try {
+      this.persist();
+    } finally {
+      await this.sessions.get(peerId)?.link.close("revoked");
+    }
   }
   async close() {
     this.closed = true;

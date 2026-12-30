@@ -60,6 +60,8 @@ afterEach(async () => {
 test("signed, single-use, time-bound signals and pinned renewal", async () => {
   const token = grant("one");
   const c = client("one");
+  await expect(owner.invite(token, 0)).rejects.toMatchObject({ code: "INVALID_TTL" });
+  expect(owner.status()).toHaveLength(0);
   const expired = await owner.invite(token, 5);
   await Bun.sleep(20);
   await expect(c.accept(expired)).rejects.toMatchObject({ code: "INVITE_EXPIRED" });

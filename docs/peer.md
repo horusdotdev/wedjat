@@ -10,12 +10,12 @@ import { PeerOwner, PeerClient } from "./src/peer";
 const owner = new PeerOwner({
   dir,
   reviewId,
-  handle: (credential: string, command: Command) => execute(credential, command),
-  receive: (
-    credential: string,
-    file: { path: string; sha256: string; size: number; mime: string },
-  ) => importAsset(credential, file.path, file.mime), // returns Asset
-  provide: (credential: string, id: string) => authorizedFilePath(credential, id), // returns string
+  authorize(token) {
+    authority.authenticate(token);
+  },
+  handle: (token, command) => authority.execute(token, command),
+  receive: (token, file) => authority.putAssetFile(token, file.path, file.mime),
+  provide: (token, id) => authority.asset(token, id).path,
 });
 const offer = await owner.invite(credential, 120_000); // ttlMs optional
 const client = new PeerClient({ dir: peerDir });
@@ -49,12 +49,44 @@ state: "idle" | "offered" | "connecting" | "ready" | "closed" | "revoked" | "exp
 `PeerOffer` and `PeerAnswer` are JSON serializable and have `peerId` and `reviewId` fields.
 See [the wire types](../src/peer/types.ts) for the full definitions.
 
+## Lifecycle and limits
+
+Use the [owner adapter](../src/link/owner.ts) and [daemon](../src/link/daemon.ts) from
+the runner. The daemon owns the connection after an individual script exits. Give
+each process a private, locked state directory. Keep these directories out of source
+control and logs. They hold Ed25519 private keys, pinned identities and, on the owner,
+scoped authority tokens. New directories use mode 0700 and state files use 0600.
+
+The first exchange trusts the orchestrator to deliver the intended recipient's
+answer. A signature binds each complete SDP, review, peer, generation and expiry.
+The answer also binds the offer digest. The owner consumes the invitation before
+connecting. After pairing, a different identity cannot take over on renewal.
+WebRTC verifies the DTLS certificate against the SDP fingerprint. An invitation
+defaults to two minutes, distinct from the actual authority grant lifetime.
+Signaling is non-trickle. Wait for `ready` before assuming delivery. Connection
+attempts and individual RPCs default to 30 seconds. On failure check both routes,
+renew the offer and exchange a new answer. Configure authorized STUN or TURN
+servers locally via `iceServers` or the runner's `WEDJAT_ICE_SERVERS_FILE`.
+The transport disables werift's public STUN default. TURN was not exercised.
+
+The channel serializes requests per peer. It bounds logical packets at 8 MiB
+and sends frames of at most 16 KiB with buffered-amount backpressure. Files use
+64 KiB binary blocks and SHA-256 per block and per file. Retry the same upload
+or download after reconnecting. The receiver rescans the saved block digests
+and resumes at the first missing or corrupted block. A new file digest replaces
+the one staged transfer in that direction. Default file limit is 1 GiB per
+transfer, configurable with `maxBytes`. The receiver callback must import the
+verified staged file before returning. Download destinations must be new paths
+on a filesystem that supports hard links. Paths are selected locally at each end.
+Transport never retries mutations. Use domain retry keys, revision checks,
+request IDs and feedback cursors to reconcile uncertain outcomes.
+
 ## Phase 0 experiment
 
-Run `bun install --frozen-lockfile && bun build --compile index.ts --outfile probe && sh loopback.sh`
+Install root dependencies with `pnpm install --frozen-lockfile`. Run `bun install --frozen-lockfile && bun build --compile index.ts --outfile probe && sh loopback.sh`
 in `experiments/peer`. The two launcher commands exit after writing encrypted signaling, while
-detached workers await retrieval. Each sends independent random bytes, hashes the received
-artifact and checks the peer's SHA-256 acknowledgement. For two hosts, in fresh private
+detached workers await retrieval. The current probe uploads 524,289 random bytes, downloads them,
+compares the result byte for byte and confirms receipt by RPC. For two hosts, in fresh private
 directories run `./probe key` on B, `./probe offer "$publicKey"` on A, `./probe answer "$offer"`
 on B, then `./probe connect "$answer"` on A. Check `./probe status` on both after a few seconds.
 Only the public key and encrypted outputs cross the orchestrator. Remove the private
@@ -63,6 +95,31 @@ state directories afterwards. Workers stop on completion or after three minutes.
 On 2026-12-30 both Linux x86_64 (TrizumBox) and macOS 26.2 arm64 (TrizumBook Pro)
 with Bun 1.5.0 verified 16,000 bytes each way using separately compiled peers,
 direct host ICE and T3 messages. No public STUN, TURN or hosted signaling was used.
-The answer launcher exited before retrieval. The agent relayed its answer during its
-turn, so the exact post-turn retrieval check remains open. Use werift for production.
-The experiment's jose package protects probe signaling only.
+The original probe is at commit `22b299d`. The current probe uses the production
+transport. Only these experiments depend on jose to encrypt the signaling envelopes.
+
+## Production checks
+
+Run `bun test tests/peer tests/link/owner.test.ts` from the root. This includes a
+compiled executable launched twice with an empty PATH, the real review authority,
+two scoped producers, rejected expired and replayed invitations, independent
+revocation, a closed direct route, restart, delivery by cursor, and interrupted
+uploads and downloads. The 2 MiB + 777 byte fixture corrupts the third acknowledged
+block and verifies resumption from the end of the second.
+
+To reproduce the two-host executable check, build with `pnpm run build` on both
+hosts and install the isolated dependencies as above. In fresh private checkouts,
+run these commands from `experiments/peer`. Exchange only the public key and
+encrypted JWE strings through the authenticated orchestrator. Extract each string
+programmatically and avoid shell history. Keep plaintext signaling in private pipes.
+
+1. On B run `bun cli.ts key`. On A run `bun cli.ts offer "$publicKey"`. A starts the
+   review and publishes a local item through a separate scoped producer daemon.
+2. On B run `bun cli.ts answer "$offer"`. The command exits with the encrypted
+   answer, leaving a detached worker. On A run `bun cli.ts connect "$answer"` within
+   30 seconds. After publication check `bun cli.ts status 1` on B and `bun cli.ts check 1` on A.
+3. On A run `bun cli.ts restart` to stop the session and submit a variant request
+   through the authority. Run `bun cli.ts renew`, exchange the new encrypted offer
+   and answer as above, and check generation 2 on both hosts. The worker must read
+   and acknowledge the request, verify the next cursor and publish a new revision.
+4. Run `bun cli.ts stop` on both hosts and remove the test directories.

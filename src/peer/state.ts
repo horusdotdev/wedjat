@@ -65,7 +65,10 @@ export function validate(s: PeerOffer | PeerAnswer, type: "offer" | "answer", pi
       s.type === type &&
       typeof s.reviewId === "string" &&
       typeof s.peerId === "string" &&
-      /^[a-f0-9-]{36}$/.test(s.peerId) &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(s.peerId) &&
+      (s.type === "offer"
+        ? typeof s.nonce === "string" && s.nonce.length === 36
+        : typeof s.offerHash === "string" && /^[a-f0-9]{64}$/.test(s.offerHash)) &&
       Number.isSafeInteger(s.generation) &&
       s.generation > 0 &&
       Number.isSafeInteger(s.expiresAt) &&
