@@ -40,8 +40,14 @@ interface Signal {
   signature: string;
 }
 
-export interface PeerOffer extends Signal { type: "offer"; nonce: string }
-export interface PeerAnswer extends Signal { type: "answer"; offerHash: string }
+export interface PeerOffer extends Signal {
+  type: "offer";
+  nonce: string;
+}
+export interface PeerAnswer extends Signal {
+  type: "answer";
+  offerHash: string;
+}
 export interface PeerStatus {
   peerId: string;
   reviewId: string;
@@ -50,22 +56,32 @@ export interface PeerStatus {
 }
 
 export class PeerError extends Error implements Failure {
-  constructor(public code: string, message: string, public status = 400, public details?: unknown) {
+  constructor(
+    public code: string,
+    message: string,
+    public status = 400,
+    public details?: unknown,
+  ) {
     super(message);
     this.name = "PeerError";
   }
 }
 
 export function check(value: unknown, code = "INVALID_PEER_MESSAGE"): asserts value {
-  if (!value) throw new PeerError(code, code.replaceAll("_"," ").toLowerCase());
+  if (!value) throw new PeerError(code, code.replaceAll("_", " ").toLowerCase());
 }
 
 export function failure(e: unknown): Failure {
   // Only deliberately structured domain errors cross the boundary.
   const err = e as Partial<Failure> | null;
-  if (typeof err?.code === "string" && typeof err.message === "string" &&
-      typeof err.status === "number" && err.status >= 400 && err.status < 600) {
-    return {code:err.code,message:err.message,status:err.status,details:err.details};
+  if (
+    typeof err?.code === "string" &&
+    typeof err.message === "string" &&
+    typeof err.status === "number" &&
+    err.status >= 400 &&
+    err.status < 600
+  ) {
+    return { code: err.code, message: err.message, status: err.status, details: err.details };
   }
-  return {code:"PEER_OPERATION_FAILED",message:"Peer operation failed",status:500};
+  return { code: "PEER_OPERATION_FAILED", message: "Peer operation failed", status: 500 };
 }
