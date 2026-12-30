@@ -18,7 +18,7 @@ WEDJAT="$(sh "$SKILL_DIR/scripts/bootstrap.sh" 0.1.0)" || exit 1
 "$WEDJAT" docs
 ```
 
-Set optional variables before bootstrap. Export `WEDJAT_OFFLINE=1` for cached use only, `WEDJAT_CACHE_DIR` for an absolute private cache directory or `WEDJAT_SHA256` for a trusted lowercase platform digest. A cache miss requires authenticated GitHub CLI access to the private release. On failure, check the pinned tag, platform asset and repository access. Use a fresh cache if damaged. Keep credentials out of commands and transcripts. Never bypass verification.
+Set optional variables before bootstrap. Export `WEDJAT_OFFLINE=1` for cached use only, `WEDJAT_CACHE_DIR` for an absolute private cache directory or `WEDJAT_SHA256` for a trusted lowercase platform digest. A cache miss requires authenticated GitHub CLI access to the private release. On failure, check the pinned tag, platform asset and repository access. Use a fresh cache if damaged. Keep GitHub credentials out of commands and transcripts. Never bypass verification.
 
 ## Publish and share
 
@@ -44,8 +44,15 @@ JS
 
 - Save the review ID privately for later turns. Use `await wedjat.open(id)` for an existing review and `await wedjat.resume(id)` after interruption. Check `review.inspect()` before updating. Never select by port or title.
 - Give each independently answerable scope a stable item ID. Match scenario, state, data and target viewport across alternatives. Reuse variant IDs across a flow. See [domain workflows](references/workflows.md) for concepts, audits, first-use tests and persona comparisons.
-- Forward **only** the reviewer listener at `review.origin` through the host's private forwarding mechanism. Use [private handoff and recovery](references/operations.md) for invitations, reconnects and revocation. Give the intended human a private link and explain that **Send feedback** can submit just the finished items. Leave the review available.
 - For distributed work, read [producer coordination](references/producers.md). Keep agent controls, private project context, raw trials and unsubmitted notes off the reviewer route.
+
+### Give the reviewer a live link
+
+When asked to share, use [private handoff](references/operations.md) and `scripts/reviewer-link.js` to issue a dedicated `review.invite` with the least access the reviewer needs. Leave the review running. Reviewers with feedback access can use **Send feedback** for just the finished items.
+
+In the intended reviewer's private T3 Code thread on the review host, **include a tappable Markdown link in your reply**. Use `http://localhost:<review-port>/` with the exact returned invitation fragment. On mobile, mention that they can long-press the link and choose **Open on this device** for native touch. A file path, `.webloc` shortcut or exported HTML cannot substitute for the live review.
+
+Identify T3 Code by `T3CODE_THREAD_ID` or explicit platform context. This identifies neither the device nor who can read the thread. Outside that private T3 environment, use a verified private route to the reviewer listener only. Never expose a port publicly or on the LAN to make a link work.
 
 ## Continue from submitted feedback
 

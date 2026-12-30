@@ -25,7 +25,7 @@ To check the workflow without writing to the original skills, run `python3 examp
 
 ## product-concepts
 
-> When a shared visual decision is requested and `wedjat` is available, use it to publish the visual kit by screen and scope. Reuse direction IDs across the flow. Keep the inline presentation and decision prompts. Record submitted choices and outstanding requests separately. Choosing a direction leaves implementation for a separate instruction.
+> When a shared visual decision is requested and `wedjat` is available, publish the visual kit by screen and scope. Reuse direction IDs across the flow. For this review, the live link takes priority over rule 5’s inline presentation and HTML link. Lead the private reply with a tappable Wedjat invitation and put the decision prompts in the review. Save the deliverables privately and share separate HTML only on request. Stop temporary dev servers and leave Wedjat running. Record submitted choices and outstanding requests separately. Implementation requires a separate instruction.
 
 ## usability-review
 

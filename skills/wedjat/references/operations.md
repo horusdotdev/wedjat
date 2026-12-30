@@ -4,9 +4,46 @@
 
 The default `review.url` carries a decision grant. Treat it and every invitation as credentials. Issue a separate invitation per person with a unique, stable author ID. Choose `view` for inspection, `feedback` for comments or requests, and `decide` only for an authorized human decision maker. Set access explicitly because the default is `decide`. An item allow-list excludes later items such as linked fixes.
 
-Use a verified private route that forwards the reviewer's HTTP port at its root. Keep the fragment intact when replacing the origin. Never forward the control socket. Do not print URLs into logs, tool results, shared replies or producer prompts. Use a host's private delivery mechanism for the intended recipient. If unavailable, store the link locally in a private location and tell the user where to open it.
+Deliver the invitation only to the intended reviewer. Their private reply is an appropriate place for a requested link. Keep it out of shared threads, producer prompts, command arguments, logs and reports. Forward only the HTTP listener at `review.origin`. Keep the control socket private and the listener on loopback.
 
-This example expects exported `REVIEW_ID`, a trusted `REVIEWER_ORIGIN` without a fragment, and a fresh absolute `INVITE_FILE` in a private directory outside the repository. Adapt the author and scope. For same-machine access, omit `REVIEWER_ORIGIN`.
+### T3 Code
+
+Use the [T3 browser](https://t3.codes/docs/remote-access#browser-on-a-remote-environment) when the thread belongs to the environment running Wedjat. A `T3CODE_THREAD_ID` or explicit T3 context identifies the platform. Check the recipient and thread privacy separately. A phone browser outside T3 resolves `localhost` to the phone.
+
+Set `REVIEW_ID` to the saved review ID. Adapt the author and access. Run this trusted script with private result capture. With `T3CODE_THREAD_ID` set, the helper also selects T3 if `REVIEWER_ORIGIN` is unset.
+
+```sh
+REVIEW_ID="$REVIEW_ID" REVIEWER_AUTHOR="design-reader" REVIEWER_ACCESS="feedback" REVIEWER_ORIGIN=t3 \
+  "$WEDJAT" run "$SKILL_DIR/scripts/reviewer-link.js"
+```
+
+Decode the returned JSON string once and use the URL as the destination of a Markdown link labeled **Open live review** in your private reply. The link must contain `http://localhost:<review-port>/` and the complete `#invite=…` fragment from `review.invite`. Keep the fragment unchanged. Never send the bare origin, a placeholder, a file shortcut or the prototype in place of the link.
+
+On T3 mobile, long-press the link in chat and choose **Open on this device** for native touch scrolling. If the preview tunnel is disabled, use the streamed tab. Do not enable network access or publish a tunnel.
+
+For item restrictions or expiry, use this trusted code in `"$WEDJAT" run` with an exported `REVIEW_ID`. Adapt the scope before issuing the invitation.
+
+```js
+const review = await wedjat.open(process.env.REVIEW_ID);
+const link = new URL(
+  await review.invite({
+    author: "design-reader",
+    access: "feedback",
+    expiresAt: Date.now() + 86400000,
+    itemIds: ["ticket-en-phone"],
+  }),
+);
+link.hostname = "localhost";
+return link.href;
+```
+
+### Other private routes
+
+For a different environment, verify a private forward to the reviewer port at its root. Run the same helper with `REVIEWER_ORIGIN` set to the trusted private HTTPS origin. For a reviewer on the owner machine outside T3, use `REVIEWER_ORIGIN=local`. Deliver the full link privately.
+
+If direct private delivery is unavailable, the following example saves the invitation locally. Use it only when the recipient can securely access the file. Otherwise explain which private route is missing.
+
+This example expects exported `REVIEW_ID`, a trusted private HTTPS `REVIEWER_ORIGIN` without a fragment, and a fresh absolute `INVITE_FILE` in a private directory outside the repository. Adapt the author and scope. For same-machine access, omit `REVIEWER_ORIGIN`.
 
 ```sh
 "$WEDJAT" run <<'JS'
@@ -33,6 +70,8 @@ try {
 return { id: review.id, saved: true }
 JS
 ```
+
+### Verification and revocation
 
 Check access through the actual route using a separate test invitation. Verify media, reconnect and, with test data, submission and receipt. Revoke the test invitation with `await review.revoke(invitationUrl)`. Revoke and replace compromised links. If a route cannot be verified, describe the limitation.
 

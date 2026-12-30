@@ -20,7 +20,7 @@ The concepts compare two labels. The audit asks whether to address an issue. The
 
 ## Collect a decision and show the change
 
-Use the audit's returned ID as `REVIEW_ID`. This example creates a **local decision link** for one designated human in a new private directory. Give only that person access to the file. The origin alone grants no access. For another device, follow [private handoff](../skills/wedjat/references/operations.md).
+For local testing in a private terminal, use the audit's returned ID as `REVIEW_ID`. Give only the designated decision maker access to the invitation file. The origin alone grants no access. Agents sharing a review should follow [private handoff](../skills/wedjat/references/operations.md#private-handoff). In [T3 Code](../skills/wedjat/references/operations.md#t3-code), send the live link directly in the reviewer's private thread.
 
 ```sh
 export REVIEW_ID='replace-with-the-audit-id'

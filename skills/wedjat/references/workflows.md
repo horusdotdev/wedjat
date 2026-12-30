@@ -4,6 +4,8 @@ Publish only the evidence needed for a human decision. Keep source materials, pe
 
 ## Product concepts
 
+For a Wedjat review, lead the private reply with the [live invitation](operations.md#private-handoff). This takes priority over the product-concepts instruction to embed the kit and link the HTML source. Put the evidence and decision prompts in Wedjat. Keep deliverables in a durable private folder and share separate HTML only on request. Stop temporary development servers once the published evidence works independently. Leave the Wedjat owner running.
+
 Use `kind: "concept"` for competing directions and `"proposal"` for a single proposed result. A new screen can stand alone. For a flow, give each screen its own question and reuse direction IDs so a reviewer can mix choices. Include comparable resting states and the relevant transitions. A storyboard can be one image, a sequence of stills or a recording. Use PNG or JPEG for standalone stills. An uploaded SVG may be served as a download and fail to preview. For an interactive, pass a dedicated static export directory with `index.html` and relative local resources. Keep source trees, credentials and unrelated files out of that directory. Check interaction through the actual route before relying on it. Provide passive evidence if the prototype cannot run in isolation.
 
 Keep unknowns and feasibility limits visible. Record rationale with `suggestion` only when warranted, using variant IDs in `choices`. Preserve the original decision if the reviewer asks for more options.

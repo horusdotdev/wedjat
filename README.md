@@ -35,7 +35,7 @@ The build produces a native `dist/wedjat` executable with the browser assets and
 
 ## Try a review
 
-Run the following in a private terminal. The example uses two fictional screenshots from this repository. It prints a review ID and loopback origin, and saves the private invitation separately.
+For local testing in a private terminal, this demo publishes two fictional screenshots and saves the invitation to a file. Agents sharing a review should follow [private handoff](skills/wedjat/references/operations.md#private-handoff). In [T3 Code](skills/wedjat/references/operations.md#t3-code), send the intended reviewer a tappable live link in their private thread.
 
 ```sh
 WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
