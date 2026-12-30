@@ -1,4 +1,4 @@
-import { createElement, useMemo } from "react";
+import { createElement, useCallback, useEffect, useMemo, useRef } from "react";
 import dom from "linkedom/worker?raw";
 import prototype from "./prototype.js?raw";
 import renderer from "./renderer.js?raw";
@@ -8,6 +8,8 @@ export interface InteractivePreviewProps {
   title: string;
   width: number;
   height: number;
+  screen?: string;
+  theme?: "light" | "dark";
 }
 
 // A classic blob worker works in opaque origins. LinkeDOM's standalone bundle
@@ -37,9 +39,24 @@ function frameDocument(html: string) {
 }
 
 /** Keep the layout viewport at the prototype's target size. Scale in the parent. */
-export function InteractivePreview({ html, title, width, height }: InteractivePreviewProps) {
+export function InteractivePreview({
+  html,
+  title,
+  width,
+  height,
+  screen,
+  theme,
+}: InteractivePreviewProps) {
   const srcDoc = useMemo(() => frameDocument(html), [html]);
+  const ref = useRef<HTMLIFrameElement>(null);
+  const configure = useCallback(() => {
+    // Opaque origins require "*". Send only public display parameters, never credentials.
+    ref.current?.contentWindow?.postMessage({ type: "wedjat", screen, theme }, "*");
+  }, [screen, theme]);
+  useEffect(configure, [configure]);
   return createElement("iframe", {
+    ref,
+    onLoad: configure,
     title,
     width,
     height,

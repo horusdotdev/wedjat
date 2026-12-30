@@ -14,11 +14,20 @@ export async function withLocalAsset(
   const path = resolve(typeof source === "string" ? source : source.path);
   const mime = typeof source === "string" ? undefined : source.mime;
   const stats = await lstat(path);
-  if (stats.isFile()) return upload(path, mime ?? Bun.file(path).type.split(";")[0]);
-  if (!stats.isDirectory() || (mime && mime !== "text/html"))
-    throw new Error("Provide a regular file or a dedicated interactive HTML directory.");
-  const { packageInteractiveDirectory } = await import("../isolation/server");
-  const html = await packageInteractiveDirectory(path);
+  let html: string;
+  if (stats.isFile()) {
+    const type = mime ?? Bun.file(path).type.split(";")[0];
+    if (type !== "text/html") return upload(path, type);
+    const { packageInteractiveHTML } = await import("../isolation/server");
+    const original = await Bun.file(path).text();
+    html = await packageInteractiveHTML(original);
+    if (html === original) return upload(path, type);
+  } else {
+    if (!stats.isDirectory() || (mime && mime !== "text/html"))
+      throw new Error("Provide a regular file or a dedicated interactive HTML directory.");
+    const { packageInteractiveDirectory } = await import("../isolation/server");
+    html = await packageInteractiveDirectory(path);
+  }
   const staging = await mkdtemp(join(tmpdir(), "wedjat-export-"));
   try {
     const file = join(staging, "index.html");

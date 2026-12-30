@@ -4,6 +4,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
 import postcss from "postcss";
 import parseValue from "postcss-value-parser";
+import { bundleModule, type ModuleReader } from "./modules";
 
 const formats = {
   ".png": "image/png",
@@ -49,6 +50,49 @@ const assetTypes = new Map(
 );
 type Element = DefaultTreeAdapterMap["element"];
 const maxBytes = 8 * 1024 * 1024;
+
+function content(node: Element) {
+  return node.childNodes.map((n) => ("value" in n ? n.value : "")).join("");
+}
+
+function moduleScript(node: Element) {
+  return (
+    node.tagName === "script" &&
+    node.attrs.some((a) => a.name === "type" && a.value.trim().toLowerCase() === "module")
+  );
+}
+
+async function moduleURL(node: Element, dir: string, read?: ModuleReader) {
+  const src = node.attrs.find((a) => a.name === "src")?.value;
+  const dataURL = /^data:(?:application|text)\/javascript;base64,/i;
+  let entry;
+  if (!src || dataURL.test(src)) {
+    const data = src ? Buffer.from(src.replace(dataURL, ""), "base64") : Buffer.from(content(node));
+    entry = { dir, file: "", data };
+  } else {
+    if (!read) throw Error("Use a dedicated prototype directory for external modules");
+    entry = await read(dir, src);
+  }
+  return "data:text/javascript;base64," + (await bundleModule(entry, read)).toString("base64");
+}
+
+/** Single-file publications have no permission to read adjacent files. */
+export async function packageInteractiveHTML(html: string): Promise<string> {
+  if (!/<script[\s>]/i.test(html) || !/module/i.test(html)) return html;
+  const doc = parse(html, { sourceCodeLocationInfo: true });
+  const scripts: Element[] = [];
+  function visit(node: Element) {
+    if (moduleScript(node)) scripts.push(node);
+    for (const child of node.childNodes) if ("tagName" in child) visit(child);
+  }
+  for (const child of doc.childNodes) if ("tagName" in child) visit(child);
+  for (const node of scripts.reverse()) {
+    const { startOffset, endOffset } = node.sourceCodeLocation!;
+    const src = await moduleURL(node, "");
+    html = html.slice(0, startOffset) + `<script src="${src}"></script>` + html.slice(endOffset);
+  }
+  return html;
+}
 
 /** Local publisher only. The caller owns a dedicated, immutable export directory. */
 export async function packageInteractiveDirectory(
@@ -100,7 +144,7 @@ export async function packageInteractiveDirectory(
       if (current.ino !== stat.ino || current.dev !== stat.dev || current.size !== stat.size) {
         throw Error("Prototype changed while reading");
       }
-      return { data: await handle.readFile(), dir: dirname(file), ext };
+      return { data: await handle.readFile(), dir: dirname(file), ext, file };
     } finally {
       await handle.close();
     }
@@ -161,8 +205,11 @@ export async function packageInteractiveDirectory(
       const file = await read(page.dir, href.value, "css");
       setStyle(await css(file.dir, file.data.toString("utf8")));
     } else if (tag === "style") {
-      const source = node.childNodes.map((n) => ("value" in n ? n.value : "")).join("");
-      setStyle(await css(page.dir, source));
+      setStyle(await css(page.dir, content(node)));
+    } else if (moduleScript(node)) {
+      const value = await moduleURL(node, page.dir, (dir, url) => read(dir, url, "js"));
+      node.attrs = [{ name: "src", value }];
+      node.childNodes = [];
     } else if (src && tag === "script" && !/^data:/i.test(src.value)) {
       const file = await read(page.dir, src.value, "js");
       src.value = "data:text/javascript;base64," + file.data.toString("base64");

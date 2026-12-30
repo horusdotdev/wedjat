@@ -1,6 +1,9 @@
 <!doctype html>
 <html>
   <head>
+    <meta name="wedjat-screen" content="editor" data-label="Editor" />
+    <meta name="wedjat-screen" content="profile" data-label="Profile" />
+    <meta name="wedjat-theme" content="light dark" />
     <link rel="stylesheet" href="assets/theme.css" />
     <script defer src="assets/counter.js"></script>
   </head>
@@ -9,5 +12,33 @@
     <button id="next">Next</button>
     <output id="count">0</output>
     <button onclick="document.getElementById('count').textContent = 'reset'">Reset</button>
+    <div>
+      <button id="avatar" aria-label="Avatar"></button>
+      <select aria-label="Color">
+        <option>coral</option>
+        <option value="blue">Ocean</option>
+      </select>
+      <span id="status"></span>
+      <script type="module">
+        import { color, draw } from "./assets/avatar.mjs";
+        export const button = document.querySelector("#avatar");
+        const select = document.querySelector("select");
+        const dark = matchMedia("(prefers-color-scheme: dark)");
+        function show({ screen, theme }) {
+          document.querySelector("#status").textContent = [screen, theme, dark.matches].join(" ");
+        }
+        show(window.wedjat);
+        window.addEventListener("wedjatchange", (event) => show(event.detail));
+        select.onchange = (event) => draw(button, event.target.value);
+        button.addEventListener("pointerdown", (event) => {
+          button.dataset.pointer = event.pointerType;
+          button.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 300 });
+        });
+        draw(button, color);
+        requestAnimationFrame(() => {
+          button.dataset.frame = "ready";
+        });
+      </script>
+    </div>
   </body>
 </html>

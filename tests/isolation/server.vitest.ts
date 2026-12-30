@@ -2,7 +2,11 @@ import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { packageInteractiveDirectory, rawArtifactHeaders } from "../../src/isolation/server";
+import {
+  packageInteractiveDirectory,
+  packageInteractiveHTML,
+  rawArtifactHeaders,
+} from "../../src/isolation/server";
 
 let tmp: string;
 let root: string;
@@ -89,4 +93,51 @@ it("serves passive media inline and treats all other types as opaque downloads",
     expect(headers.get("cache-control")).toContain("no-store");
     expect(headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   }
+});
+
+it("leaves classic HTML untouched and wraps inline exports without reading neighboring files", async () => {
+  const classic = "<!-- module --><script>window.count=1</script>";
+  expect(await packageInteractiveHTML(classic)).toBe(classic);
+  const inline = "<div>Original</div><script type=module>export const value = 42;</script>";
+  const packaged = await packageInteractiveHTML(inline);
+  expect(packaged).toMatch(/^<div>Original<\/div><script src="data:text\/javascript;base64,/);
+  expect(Buffer.from(packaged.split("base64,")[1].split('"')[0], "base64").toString()).toContain(
+    "exports.value",
+  );
+  await expect(
+    packageInteractiveHTML('<script type=module>import "./sibling.js"</script>'),
+  ).rejects.toThrow("directory");
+  await expect(
+    packageInteractiveHTML('<script type=module src="sibling.js"></script>'),
+  ).rejects.toThrow("directory");
+});
+
+it("confines each transitive module and rejects package, remote and dynamic resolution", async () => {
+  await mkdir(join(root, "sub"));
+  await writeFile(join(root, "index.html"), '<script type=module src="sub/app.js"></script>');
+  await writeFile(join(root, "sub/app.js"), 'export * from "./nested.mjs"');
+  await writeFile(join(tmp, "secret.js"), "throw Error('must never execute')");
+  await symlink(join(tmp, "secret.js"), join(root, "sub/link.js"));
+  for (const statement of [
+    'import "../../secret.js"',
+    'import "./%2e%2e/%2e%2e/secret.js"',
+    'import "./link.js"',
+    'import "../.private.js"',
+    'import "https://example.invalid/x.js"',
+    'import "pkg"',
+    'import("next.js")',
+    'import "./asset.css"',
+  ]) {
+    await writeFile(join(root, "sub/nested.mjs"), statement);
+    await expect(packageInteractiveDirectory(root)).rejects.toThrow(
+      /outside|relative|linked|unsupported/i,
+    );
+  }
+  await writeFile(
+    join(root, "sub/nested.mjs"),
+    'throw Error("never execute at publication"); export const a=1;',
+  );
+  const packaged = await packageInteractiveDirectory(root);
+  expect(packaged).toContain("data:text/javascript;base64,");
+  expect(packaged).not.toContain(tmp);
 });

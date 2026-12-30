@@ -1,6 +1,5 @@
-// This is the entire trusted code in the opaque frame. Worker messages can be
-// arbitrary structured clones. Never assign arbitrary properties, parse markup,
-// resolve URLs, forward messages, or give the worker a reference to this window.
+// Trusted code in the opaque frame. Worker messages can be arbitrary structured
+// clones. Never parse markup, evaluate scripts, or forward messages to the host.
 self.renderPreview = function (source, html) {
   const tags = new Set(
     (
@@ -15,7 +14,7 @@ self.renderPreview = function (source, html) {
     (
       "class style title role lang dir hidden tabindex inert alt width height loading " +
       "placeholder value checked disabled readonly selected multiple min max step " +
-      "maxlength rows cols colspan rowspan open controls muted loop playsinline"
+      "maxlength rows cols colspan rowspan open controls muted loop playsinline for id name"
     ).split(" "),
   );
   const inputTypes = new Set([
@@ -29,7 +28,57 @@ self.renderPreview = function (source, html) {
     "date",
     "color",
   ]);
+
+  // LinkeDOM folds SVG element names to lowercase. Reconstruct only these exact
+  // names in the SVG namespace. No HTML descendants or foreignObject.
+  const svgNS = "http://www.w3.org/2000/svg";
+  function canonical(list) {
+    return new Map(list.split(" ").map((name) => [name.toLowerCase(), name]));
+  }
+  const svgTags = canonical(
+    "svg g defs symbol use title desc path circle ellipse rect line polyline polygon text tspan " +
+      "linearGradient radialGradient stop clipPath mask pattern animate animateTransform",
+  );
+  const geometry =
+    "x y x1 y1 x2 y2 cx cy rx ry r d points width height transform opacity stroke-width " +
+    "stroke-dasharray stroke-dashoffset stroke-opacity fill-opacity stop-opacity offset";
+  const animated = new Set(geometry.split(" "));
+  const svgAttributes = canonical(
+    geometry +
+      " viewBox preserveAspectRatio pathLength fill fill-rule stroke stroke-linecap " +
+      "stroke-linejoin stroke-miterlimit vector-effect clip-path clip-rule clipPathUnits mask " +
+      "maskUnits maskContentUnits gradientUnits gradientTransform spreadMethod fx fy fr stop-color " +
+      "patternUnits patternContentUnits patternTransform color overflow text-anchor font-family " +
+      "font-size font-weight dominant-baseline dx dy pointer-events",
+  );
+  const timing = canonical(
+    "from to by dur begin end repeatCount repeatDur values calcMode keyTimes keySplines additive accumulate",
+  );
+  function safeAttribute(tag, svg, name, value) {
+    if (attributes.has(name) || /^(data|aria)-[a-z0-9-]+$/.test(name)) return name;
+    if (!svg) {
+      if (name === "type" && inputTypes.has(value)) return name;
+      if (["src", "poster"].includes(name) && /^data:(image|video|audio)\//i.test(value))
+        return name;
+      return;
+    }
+    const key = name.toLowerCase();
+    if (tag === "use" && ["href", "xlink:href"].includes(key) && /^#[\w.:-]+$/.test(value))
+      return "href";
+    // SMIL must never mutate script handlers, links, style or other active attributes.
+    if (tag === "animate" || tag === "animateTransform") {
+      if (key === "attributename" && animated.has(value)) return "attributeName";
+      if (key === "type" && /^(translate|scale|rotate|skewX|skewY)$/.test(value)) return "type";
+      return (
+        timing.get(key) || (key === "fill" && /^(remove|freeze)$/.test(value) ? "fill" : undefined)
+      );
+    }
+    if (/url\s*\(/i.test(value) && !/^url\(#[\w.:-]+\)$/.test(value)) return;
+    return svgAttributes.get(key);
+  }
+
   const ids = new WeakMap();
+  const nodes = new Map();
   function patch(parent, previous, item, depth) {
     if (typeof item === "string") {
       if (previous?.nodeType === 3) {
@@ -38,29 +87,27 @@ self.renderPreview = function (source, html) {
       }
       return parent.insertBefore(document.createTextNode(item), previous);
     }
-    if (!item || depth > 100 || !tags.has(item.tag)) return false;
-    const { tag, attrs, children, id } = item;
+    if (!item || depth > 100 || typeof item.tag !== "string") return false;
+    const svg = item.tag === "svg" || parent.namespaceURI === svgNS;
+    const tag = svg ? svgTags.get(item.tag.toLowerCase()) : item.tag;
+    if (!tag || (!svg && !tags.has(tag))) return false;
+    const { attrs, children, id } = item;
     if (!Array.isArray(attrs) || !Array.isArray(children) || !Number.isSafeInteger(id))
       return false;
     let node = previous;
     if (node?.localName !== tag || ids.get(node) !== id) {
-      node = document.createElement(tag);
+      node = svg ? document.createElementNS(svgNS, tag) : document.createElement(tag);
       ids.set(node, id);
       parent.insertBefore(node, previous);
     }
+    nodes.set(id, node);
     const keep = new Set();
     for (const pair of attrs) {
       if (!Array.isArray(pair)) continue;
-      const [key, value] = pair;
-      if (typeof key !== "string" || typeof value !== "string") continue;
-      if (
-        !attributes.has(key) &&
-        !/^(data|aria)-[a-z0-9-]+$/.test(key) &&
-        !(key === "type" && inputTypes.has(value)) &&
-        !(["src", "poster"].includes(key) && /^data:(image|video|audio)\//i.test(value)) &&
-        !["for", "id", "name"].includes(key)
-      )
-        continue;
+      const [name, value] = pair;
+      if (typeof name !== "string" || typeof value !== "string") continue;
+      const key = safeAttribute(tag, svg, name, value);
+      if (!key) continue;
       keep.add(key);
       if (node.getAttribute(key) !== value) node.setAttribute(key, value);
     }
@@ -75,6 +122,13 @@ self.renderPreview = function (source, html) {
       cursor.remove();
       cursor = next;
     }
+    if (
+      tag === "select" &&
+      !node.multiple &&
+      Number.isInteger(item.selectedIndex) &&
+      node.selectedIndex !== item.selectedIndex
+    )
+      node.selectedIndex = item.selectedIndex;
     return node;
   }
   const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
@@ -89,31 +143,121 @@ self.renderPreview = function (source, html) {
   }
   worker.onerror = fail;
   worker.onmessage = ({ data }) => {
+    if (data?.type === "bounds") {
+      const node = nodes.get(data.id);
+      if (node)
+        worker.postMessage({
+          type: "bounds",
+          id: data.id,
+          rect: node.getBoundingClientRect().toJSON(),
+        });
+      return;
+    }
+    if (data?.type === "animate") {
+      const node = nodes.get(data.id);
+      if (!node || !Array.isArray(data.frames) || !Number.isFinite(data.duration)) return;
+      const frames = data.frames.map((frame) => ({
+        ...(typeof frame?.transform === "string" && { transform: frame.transform }),
+        ...(typeof frame?.opacity === "number" && { opacity: frame.opacity }),
+      }));
+      node.animate(frames, { duration: Math.max(0, data.duration) });
+      return;
+    }
     clearTimeout(timeout);
     URL.revokeObjectURL(url);
     try {
       if (data?.tag !== "html") return fail();
+      nodes.clear();
       ids.set(document.documentElement, data.id);
       if (!patch(document, document.documentElement, data, 0)) fail();
     } catch {
       fail();
     }
   };
-  for (const type of ["click", "input", "change", "keydown", "keyup"]) {
+  for (const type of [
+    "click",
+    "dblclick",
+    "input",
+    "change",
+    "keydown",
+    "keyup",
+    "focus",
+    "blur",
+    "pointerdown",
+    "pointermove",
+    "pointerup",
+    "pointercancel",
+    "pointerleave",
+    "pointerenter",
+    "mousedown",
+    "mousemove",
+    "mouseup",
+    "submit",
+  ]) {
     document.addEventListener(
       type,
       (event) => {
+        if (type === "submit") event.preventDefault();
         const target = event.target;
+        const fields = {};
+        for (const key of [
+          "key",
+          "code",
+          "shiftKey",
+          "altKey",
+          "ctrlKey",
+          "metaKey",
+          "repeat",
+          "clientX",
+          "clientY",
+          "offsetX",
+          "offsetY",
+          "pointerId",
+          "pointerType",
+          "button",
+          "buttons",
+        ])
+          if (key in event) fields[key] = event[key];
         worker.postMessage({
-          id: ids.get(target),
+          path: event
+            .composedPath()
+            .map((node) => ids.get(node))
+            .filter(Number.isSafeInteger),
           type,
-          key: event.key,
-          value: target.value,
-          checked: target.checked,
+          bubbles: event.bubbles,
+          fields,
+          value: typeof target.value === "string" ? target.value : undefined,
+          checked: typeof target.checked === "boolean" ? target.checked : undefined,
         });
       },
       true,
     );
   }
-  worker.postMessage({ html, width: innerWidth, height: innerHeight });
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  let options;
+  function configure() {
+    if (!options) return;
+    worker.postMessage({
+      ...options,
+      html,
+      width: innerWidth,
+      height: innerHeight,
+      reduced: reduced.matches,
+      dark: dark.matches,
+    });
+    html = undefined;
+  }
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.type !== "wedjat") return;
+    options = {
+      type: "wedjat",
+      screen: typeof data.screen === "string" ? data.screen : undefined,
+      theme: ["light", "dark"].includes(data.theme) ? data.theme : undefined,
+    };
+    configure();
+  });
+  addEventListener("resize", configure);
+  reduced.addEventListener("change", configure);
+  dark.addEventListener("change", configure);
 };

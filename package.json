@@ -1,6 +1,6 @@
 {
   "name": "wedjat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,6 +23,7 @@
   "dependencies": {
     "@nkzw/fate": "3.10.0",
     "drizzle-orm": "0.45.4",
+    "es-module-lexer": "2.3.2",
     "hono": "5.0.6",
     "linkedom": "0.18.15",
     "lucide-react": "1.96.0",
@@ -32,6 +33,7 @@
     "react": "19.3.1",
     "react-aria-components": "1.23.0",
     "react-dom": "19.3.1",
+    "sucrase": "3.35.1",
     "werift": "0.29.5",
     "zod": "4.6.7"
   },

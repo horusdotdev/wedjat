@@ -199,3 +199,62 @@ test("shows a fallback for scripts that require unsupported APIs", async ({ page
   );
   await expect(frame.locator("button")).toHaveCount(0);
 });
+
+test("modules drive SVG, native select, pointer events and live display changes", async ({
+  page,
+}) => {
+  artifact = await packageInteractiveDirectory("tests/isolation/export");
+  await page.goto(base + "/review/");
+  const frame = page.frameLocator("iframe");
+  const avatar = frame.getByRole("button", { name: "Avatar" });
+  await expect(frame.locator("#status")).toHaveText("editor light false");
+  await expect(avatar).toHaveAttribute("data-frame", "ready");
+  await expect(avatar.locator("svg")).toHaveAttribute("viewBox", "0 0 40 40");
+  await expect(avatar.locator("linearGradient stop").first()).toHaveAttribute(
+    "stop-color",
+    "coral",
+  );
+  await expect(avatar.locator("clipPath")).toHaveCount(1);
+  await expect(avatar.locator("animate")).toHaveAttribute("attributeName", "r");
+  await expect(avatar.locator("use")).toHaveAttribute("href", "#icon.eye");
+  await avatar.click();
+  await expect(avatar).toHaveAttribute("data-pointer", "mouse");
+  await frame.getByLabel("Color").selectOption("blue");
+  await expect(avatar.locator("stop").first()).toHaveAttribute("stop-color", "blue");
+  await page.getByText("Toggle").click();
+  await expect(frame.locator("#status")).toHaveText("profile dark true");
+  await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(frame.locator("html")).toHaveAttribute("data-screen", "profile");
+  await expect(frame.getByLabel("Color")).toHaveValue("blue");
+  await expect(avatar).toHaveAttribute("data-pointer", "mouse");
+  await frame.getByLabel("Color").selectOption("coral");
+  await expect(avatar.locator("stop").first()).toHaveAttribute("stop-color", "coral");
+});
+
+test("SVG cannot embed active content, load external references or animate a link", async ({
+  page,
+}) => {
+  artifact = `<svg width="50" height="50" onload="alert('active')">
+    <foreignObject><iframe src="${base}/frame"></iframe></foreignObject>
+    <image href="${base}/image" />
+    <use href="${base}/icon" xlink:href="${base}/icon" />
+    <use href="#safe"><animate attributeName="href" values="${base}/active" dur="1s" /></use>
+    <circle id="safe" r="5" onclick="alert(1)" fill="url(${base}/paint)" />
+    <set attributeName="onload" to="alert(1)" />
+  </svg>`;
+  await page.goto(base + "/review/");
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("svg")).toBeVisible();
+  await expect(
+    frame.locator(
+      "foreignObject, iframe, image, set, [onload], [onclick], [fill], [attributeName]",
+    ),
+  ).toHaveCount(0);
+  await expect(frame.locator("use[href]")).toHaveCount(1);
+  await expect(frame.locator("use[href]")).toHaveAttribute("href", "#safe");
+  expect(requests.filter((path) => path !== "/favicon.ico")).toEqual([
+    "/review/",
+    "/review/app.js",
+    "/review/raw",
+  ]);
+});

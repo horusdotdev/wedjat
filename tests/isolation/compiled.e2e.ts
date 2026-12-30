@@ -44,6 +44,11 @@ test("the compiled owner serves a directory as one authorized artifact", async (
   await expect(frame.locator("output")).toHaveText("Step 1");
   await button.press("Enter");
   await expect(frame.locator("output")).toHaveText("Step 2");
+  await expect(frame.locator("#avatar svg")).toBeVisible();
+  await page.getByLabel("Prototype screen").selectOption("profile");
+  await page.getByRole("button", { name: "Dark prototype" }).click();
+  await expect(frame.locator("#status")).toHaveText("profile dark true");
+  await expect(frame.locator("output")).toHaveText("Step 2");
   const response = await page.request.get(path, { headers: { range: "bytes=0-31" } });
   expect(response.status()).toBe(206);
   expect(response.headers()["content-type"]).toBe("application/octet-stream");
