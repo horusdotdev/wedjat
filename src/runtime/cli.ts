@@ -1,11 +1,20 @@
 import { version } from "../../package.json";
 import { wedjat } from "./client";
 import { runScript } from "./script";
+const topics = [
+  "setup",
+  "product-concepts",
+  "usability-review",
+  "first-use-testing",
+  "project-personas",
+  "operations",
+  "producers",
+];
 const usage = `Wedjat ${version}
   wedjat run [script.js]  Execute trusted local JavaScript, or read stdin
   wedjat serve ID         Own an existing review in the foreground
   wedjat types            Print the code mode TypeScript interface
-  wedjat docs             Show examples
+  wedjat docs [topic]     Show examples or a built-in guide
   wedjat --version        Show the installed version`;
 
 async function main([command, arg]: string[]) {
@@ -17,9 +26,19 @@ async function main([command, arg]: string[]) {
     case "--version":
       return console.log(version);
     case "docs":
+      if (arg !== undefined) {
+        if (!topics.includes(arg))
+          throw new Error("Unknown documentation topic. Choose " + topics.join(", ") + ".");
+        const directory = import.meta.dir.startsWith("/$bunfs/") ? "agents" : "../../docs/agents";
+        const guide = Bun.file(`${import.meta.dir}/${directory}/${arg}.md`);
+        return Bun.write(Bun.stdout, await guide.text());
+      }
       return console.log(
         usage +
           `
+
+Built-in guides (wedjat docs <topic>):
+  ${topics.join("\n  ")}
 
 Scripts run with your user's permissions. Use an async function body with
 top-level await and return a JSON result. Paths use the working directory.

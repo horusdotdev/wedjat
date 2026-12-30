@@ -47,9 +47,11 @@ def check(source, root):
     run("uninstall", "--dry-run")
     assert snapshot() == installed
 
-    for path in (paths[-1], shared / "SKILL.md"):
+    for path in (*paths, shared / "SKILL.md"):
         data = installed[path][0]
-        path.write_bytes(data.replace(b"wedjat", b"edited", 1))
+        # A domain's own text can mention Wedjat before the managed paragraph.
+        offset = data.index(b"<!-- wedjat:end -->") if path in paths else len(data)
+        path.write_bytes(data[:offset] + b"Local edit\n" + data[offset:])
         edited = snapshot()
         run("uninstall", fails=True)
         assert snapshot() == edited

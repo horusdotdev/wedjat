@@ -9,14 +9,6 @@ import sys
 from pathlib import Path
 
 
-def install(source, root):
-    if not (root / "wedjat").exists():
-        subprocess.run(
-            [sys.executable, "-I", source / "examples/install-skills.py", "install", root],
-            check=True,
-        )
-
-
 def stage(source, work, version, system, arch):
     local = source / "dist" / ("v" + version.replace(".", "")) / "local"
     if not local.exists():
@@ -47,24 +39,17 @@ def stage(source, work, version, system, arch):
     (work / "SHA256SUMS").write_text(f"{digest}  {name}\n", encoding="ascii")
 
 
-def main(command, checkout, destination, version, *target):
+def main(checkout, destination, version, system, arch):
     source = Path(checkout)
     if not source.is_absolute() or not (source / "package.json").is_file():
         raise ValueError(f"Set WEDJAT_SOURCE_DIR to a trusted Wedjat checkout (missing {source})")
-    # Concurrent starts from different domain skills share one install/build.
+    # Concurrent setup calls share one build.
     with (source / "package.json").open() as package:
         fcntl.flock(package, fcntl.LOCK_EX)
         info = json.load(package)
         if info["name"] != "wedjat" or info["version"] != version:
             raise ValueError(f"Expected a Wedjat {version} checkout at {source}")
-        if command == "install":
-            if not (source / "skills/wedjat/scripts/ensure.sh").is_file():
-                raise ValueError(f"Missing Wedjat setup helper at {source}")
-            install(source, Path(destination))
-        elif command == "stage":
-            stage(source, Path(destination), version, *target)
-        else:
-            raise ValueError("Expected install or stage")
+        stage(source, Path(destination), version, system, arch)
 
 
 if __name__ == "__main__":

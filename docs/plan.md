@@ -58,7 +58,7 @@ The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switch
 
 - **Review behavior.** All 25 [compiled journeys](e2e.md), 9 media checks, 21 isolation checks and 3 compiled isolation checks passed. One tap sent all ready drafts. Each selection gesture opened the picker without sending, and unchecked drafts stayed private. Opening the rationale for highlighted suggestions left decisions unchanged.
 - **Interactive example.** Chromium 161 ran the [v0.1.1 example](https://github.com/horusdotdev/wedjat/blob/v0.1.1/examples/README.md#try-an-interactive-prototype) directly and through the loopback forward. Trip showed the edited name beside “(you)”. After switching to dark mode and returning to Profile, the input retained the edit. Only Wedjat displayed screen and theme controls.
-- **T3 feedback.** A feedback invitation from the [reviewer-link helper](../skills/wedjat/references/operations.md#t3-feedback-notifications) triggered one notification in the idle private T3 thread when the reviewer submitted. The coordinator read the submission from its cursor and acknowledged it separately. The [automated watcher test](../tests/runtime/watcher.test.ts) verified that view-only invitations skip watcher setup.
+- **T3 feedback.** A feedback invitation from the [reviewer-link helper](agents/operations.md#t3-feedback-notifications) triggered one notification in the idle private T3 thread when the reviewer submitted. The coordinator read the submission from its cursor and acknowledged it separately. The [automated watcher test](../tests/runtime/watcher.test.ts) verified that view-only invitations skip watcher setup.
 
 **Linux x64 acceptance passed.** The Linux build passed 13 release checks and 17 core and runtime tests.
 

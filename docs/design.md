@@ -10,7 +10,7 @@ Multi-variant concepts and flows open on a self-paced visual overview. The coord
 
 Give each product screen or placement a separate item. Reserve interactive Preview controls for states reachable within that screen. One horizontally scrolling comparison works across phone, tablet, unfolded and desktop layouts. Keep alternative previews legible and interactive. Keep the note and global Send feedback action together. A reviewer can choose across a flow, mix choices by screen, approve or discard a standalone proposal, judge findings, and separately approve resulting changes. Requesting alternatives never clears a decision.
 
-Agents use JavaScript code mode. A shared Wedjat skill handles discovery, installation and operations. Domain skills own the evidence and questions. The orchestrator owns delegation, signaling and waking agents.
+Agents use JavaScript code mode. The [setup script](agents/setup.md) selects the runner. Wedjat embeds its [operations guide](agents/operations.md) and domain workflows. Domain skills own the evidence and questions. The orchestrator owns delegation, signaling and waking agents.
 
 ## Proposed runtime
 
@@ -79,7 +79,7 @@ Isolate uploaded HTML from the trusted app. Start with a sandboxed opaque-origin
 
 ## Agent interface sketch
 
-Names below are proposals. The skill discovers the version-matched declarations and examples from the installed executable. One local runner is sufficient for operations. No MCP registration or command per domain operation.
+Names below are proposals. The executable exposes version-matched declarations and examples with `wedjat types` and `wedjat docs`. One local runner is sufficient for operations. No MCP registration or command per domain operation.
 
 | Call family                                   | Behavior                                                                                                                |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |

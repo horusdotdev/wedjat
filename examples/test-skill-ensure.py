@@ -1,4 +1,4 @@
-"""Exercise both skills' local Wedjat setup without using the user's installation."""
+"""Exercise checkout setup from an unrelated app without installing any skills."""
 
 import hashlib
 import json
@@ -22,11 +22,12 @@ def check(home):
     source = home / ".t3/projects/wedjat"
     local = source / "dist" / ("v" + VERSION.replace(".", "")) / "local"
     local.mkdir(parents=True)
-    bundle = source / "skills/wedjat"
-    shutil.copytree(REPO / "skills/wedjat", bundle)
-    expected_skill = (bundle / "SKILL.md").read_bytes()
-    (source / "examples").mkdir()
-    shutil.copy(REPO / "examples/install-skills.py", source / "examples")
+    (source / "scripts").mkdir()
+    shutil.copy(REPO / "scripts/setup.sh", source / "scripts")
+    scripts = source / "skills/wedjat/scripts"
+    scripts.mkdir(parents=True)
+    for name in ("bootstrap.sh", "local.py"):
+        shutil.copy(REPO / "skills/wedjat/scripts" / name, scripts)
     shutil.copy(REPO / "package.json", source)
     runner = local / "wedjat"
     runner.write_text(f'#!/bin/sh\n[ "$1" = --version ] || exit 1\necho {VERSION}\n#' + " " * 256)
@@ -38,12 +39,6 @@ def check(home):
     receipt = local / "verified.json"
     receipt.write_text(json.dumps(dict(version=VERSION, asset=asset)))
 
-    skills = home / "my skills"
-    shared = skills / "wedjat"
-    domains = ("product-concepts", "usability-review")
-    for name in domains:
-        (skills / name).mkdir(parents=True)
-        (skills / name / "SKILL.md").write_text(name)
     cache = home / "private cache"
     binary = cache / f"v{VERSION}" / TARGET / "wedjat"
     app = home / "unrelated app"
@@ -56,9 +51,9 @@ def check(home):
         tool.chmod(0o700)
     env = dict(HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", WEDJAT_CACHE_DIR=str(cache))
 
-    def run(helper=bundle, fails=False, **options):
+    def run(fails=False, **options):
         result = subprocess.run(
-            ["sh", helper / "scripts/ensure.sh", skills], env={**env, **options},
+            ["sh", source / "scripts/setup.sh"], env={**env, **options},
             cwd=app, text=True, capture_output=True, timeout=20,
         )
         if fails:
@@ -67,43 +62,41 @@ def check(home):
         assert result.returncode == 0 and result.stdout == f"{binary}\n", result
         assert binary.read_bytes() == payload and os.access(binary, os.X_OK)
         assert (binary.parent / "sha256").read_text().strip() == digest
-        assert (shared / "SKILL.md").read_bytes() == expected_skill
+        assert not (home / ".agents").exists()
 
-    # Both domains can start from an empty installation at the same time.
+    # Independent callers can start with one empty cache.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        attempts = [pool.submit(run) for _ in domains]
+        attempts = [pool.submit(run) for _ in range(2)]
         for attempt in attempts:
             attempt.result()
     stamp = binary.stat().st_mtime_ns
-    run(shared, WEDJAT_SHA256=digest)
-    run(shared, fails=True, WEDJAT_SHA256="0" * 64)
-    shutil.rmtree(shared)
-    run()
+    run(WEDJAT_SHA256=digest)
+    run(fails=True, WEDJAT_SHA256="0" * 64)
+    removed = source / "dist"
+    moved = removed.rename(home / "verified dist")
+    run()  # A healthy cache must work independently of the verified build.
     assert binary.stat().st_mtime_ns == stamp
-
-    moved = source.rename(home / "alternate checkout")
-    run(shared)  # A healthy cache must work independently of the checkout.
+    moved.rename(removed)
     binary.unlink()
-    run(shared, WEDJAT_SOURCE_DIR=str(moved))
+    run()
     shutil.rmtree(cache)
-    run(shared, WEDJAT_SOURCE_DIR=str(moved))
-    moved.rename(source)
+    run()
 
     # Never execute bytes that disagree with the cache or build receipt.
     marker = home / "unexpected execution"
     unsafe = f'#!/bin/sh\n: > "{marker}"\necho {VERSION}\n#'.encode().ljust(len(payload))
     binary.chmod(0o700)
     binary.write_bytes(unsafe)
-    run(shared, fails=True)
+    run(fails=True)
     shutil.rmtree(cache)
     runner.write_bytes(unsafe)
-    run(shared, fails=True)
+    run(fails=True)
     assert not marker.exists() and not binary.exists()
     runner.write_bytes(payload)
-    run(shared, fails=True, WEDJAT_SHA256="0" * 64)
+    run(fails=True, WEDJAT_SHA256="0" * 64)
     assert not binary.exists()
     receipt.write_text(json.dumps(dict(version="0.0.0", asset=asset)))
-    run(shared, fails=True)
+    run(fails=True)
     assert not binary.exists()
 
     # No prebuilt runner. Build in the trusted checkout and require verification.
@@ -118,16 +111,9 @@ def check(home):
         '#!/bin/sh\nset -eu\n[ "$2" = verify ]\n'
         'cmp "$4" "$HOME/verified/wedjat"\ncp -R "$HOME/verified" "$3"\n'
     )
-    run(shared)
+    run()
     assert receipt.is_file()
 
-    shutil.rmtree(shared)
-    shared.mkdir()
-    custom = shared / "SKILL.md"
-    custom.write_text("locally maintained")
-    run(fails=True)
-    assert custom.read_text() == "locally maintained"
-    assert all((skills / name / "SKILL.md").read_text() == name for name in domains)
     assert not (home / "unexpected fetch or build").exists()
     assert not list(app.iterdir())
 
@@ -137,4 +123,4 @@ if __name__ == "__main__":
         sys.exit("Run python3 examples/test-skill-ensure.py without optimization.")
     with tempfile.TemporaryDirectory(prefix="wedjat ensure ") as tmp:
         check(Path(tmp).resolve())
-    print("Verified concurrent setup, offline reuse, recovery, integrity and local edit protection.")
+    print("Verified concurrent setup, offline reuse, recovery and integrity without skill installation.")

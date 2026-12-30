@@ -36,6 +36,8 @@ execFileSync(
     "dist/web",
     "--asset",
     "dist/wedjat.d.ts",
+    "--asset",
+    "docs/agents",
     "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig",
     "--outfile",

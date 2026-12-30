@@ -86,7 +86,7 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 if [ "$#" -eq 3 ]; then
-  python3 -I "$(dirname "$0")/local.py" stage "$3" "$work" "$version" "$os" "$arch" >&2
+  python3 -I "$(dirname "$0")/local.py" "$3" "$work" "$version" "$os" "$arch" >&2
 else
   # Do not echo gh diagnostics. They can contain credentials or signed asset URLs.
   export GH_PROMPT_DISABLED=1
@@ -95,7 +95,7 @@ else
     if ! gh auth status --hostname github.com --active >/dev/null 2>&1; then
       die "could not authenticate to github.com. Check connectivity, run gh auth login --hostname github.com or renew GH_TOKEN."
     fi
-    die "cannot download $asset. Check Contents read access to private $repo, organization SSO, and that release $tag includes $asset and SHA256SUMS."
+    die "cannot download $asset. Check that release $tag in $repo includes $asset and SHA256SUMS. If access is restricted, check Contents read permission and organization SSO."
   fi
 fi
 
