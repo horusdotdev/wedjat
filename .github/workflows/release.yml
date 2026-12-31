@@ -1,0 +1,147 @@
+name: Release Wedjat
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - .github/workflows/release.yml
+      - scripts/release/**
+      - scripts/install.sh
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the current main version if it is newer than the latest release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    if: github.repository == 'horusdotdev/wedjat' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x64
+          - runner: macos-15
+            target: darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm run build
+      - name: Test the compiled runner, installer and updates
+        env:
+          WEDJAT_TEST_BINARY: dist/wedjat
+        run: |
+          pnpm test
+          pnpm run test:core
+          pnpm run test:runtime
+          python3 examples/test-skill-ensure.py
+      - name: Exercise browser journeys
+        if: runner.os == 'Linux'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm run test:e2e --workers=2
+      - name: Verify native executable and owner restart
+        run: |
+          bun scripts/release/release.ts verify dist/verified dist/wedjat
+          jq -e '(.asset.os + "-" + .asset.arch) == "${{ matrix.target }}"' dist/verified/verified.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.target }}
+          path: dist/verified/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  assemble:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: dist/verified
+      - name: Recheck receipts and generate the manifest and checksums
+        run: |
+          chmod +x dist/verified/*/wedjat
+          bun scripts/release/release.ts assemble dist/release dist/verified/native-{darwin-arm64,linux-x64}
+          (cd dist/release && sha256sum --check SHA256SUMS)
+      - name: Check release policy
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          REQUEST_PUBLISH: ${{ inputs.publish }}
+        run: |
+          python3 -m unittest discover -s scripts/release -p 'test_*.py'
+          python3 scripts/release/automation.py plan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  publish:
+    needs: assemble
+    if: needs.assemble.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency: wedjat-publication
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist/release
+      - name: Upload a draft, check the GitHub digests and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/automation.py publish
+
+  smoke:
+    needs: [assemble, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh scripts/release/smoke.sh "${{ needs.assemble.outputs.version }}"

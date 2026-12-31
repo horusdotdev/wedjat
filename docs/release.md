@@ -1,6 +1,21 @@
 # Releasing Wedjat
 
-Use the [standalone installer](agents/setup.md) to install or update Wedjat. Maintainers build and verify releases on macOS arm64 and Linux x64. Follow the [acceptance plan](plan.md#5-ship-to-agents) and record results against the exact candidate. Keep earlier receipts with their releases.
+## Publish from main
+
+Increase the stable `version` in [package.json](../package.json) and land the change on `main`. That is the release trigger. The [Release Wedjat workflow](https://github.com/horusdotdev/wedjat/actions/workflows/release.yml) creates the tag and publishes the GitHub release. Leave tag creation to the workflow. The installer and checkout setup both pick up the new version automatically.
+
+1. Linux x64 and macOS arm64 runners build from the same commit, run static checks and test the compiled executable, installer and updates. Chromium journeys run on Linux.
+2. Each runner verifies its native executable with an empty PATH. Assembly rechecks both receipts and creates `manifest.json` and `SHA256SUMS`.
+3. Only the publish job has write access. It checks the current version on main and the latest public release, uploads a draft, compares GitHub’s asset digests to the local bytes and publishes it as latest.
+4. Both platforms install the public version into a disposable home and open the demo without credentials. A failed post-publication check leaves the release visible. Inspect the failure and rerun the failed job or ship a corrected version.
+
+Changes to the release scripts, workflow, installer or package metadata without a version bump run through assembly only. For a rehearsal, choose **Run workflow** on `main` and leave **Publish** unchecked. To recover after a failed build, fix the problem on main and dispatch with **Publish** checked. Existing public releases are preserved. If a draft or tag was left after a failed upload, inspect it before retrying. Never replace published binaries.
+
+The [workflow](../.github/workflows/release.yml) uses this repository’s built-in GitHub token. The independently maintained [companion skills](https://github.com/horusdotdev/skills) ship from their own repository. Check any changes to their instructions against the public installer.
+
+## Manual recovery
+
+Use these commands to reproduce the pipeline locally. Follow the [acceptance plan](plan.md#5-ship-to-agents) for additional coverage and record results against the exact candidate.
 
 ## Prepare one build per host
 
