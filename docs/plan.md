@@ -1,6 +1,6 @@
 # Implementation and acceptance plan
 
-[Technical design](design.md) · [Glossary](../CONTEXT.md) · [Development checks](../README.md#development-checks)
+[Technical design](design.md) · [Glossary](../CONTEXT.md) · [Development checks](development.md#development-checks)
 
 The [v0.1.1 release results](#5-ship-to-agents) cover private publication and installation on macOS arm64 and Linux x64. Sections 0–4 record earlier builds through v0.1.0. A fresh agent reviewed Wedjat itself. Two linked machines exchanged evidence, and a browser on a second machine recovered a private draft over a test forward.
 
@@ -31,6 +31,8 @@ The [compiled delivery journey](../tests/e2e/delivery.e2e.ts) checks retrying a 
 - Publishers cannot read private drafts or make final decisions. A reviewer who loses decision permission cannot withdraw or defer an earlier final decision through a saved draft.
 
 The [browser recovery checks](e2e.md) exercise conflicting tabs, revision switching, revocation, denied browser storage and owner interruption. If both storage and the owner are unavailable, export pending edits before closing the tab. Only an acknowledged save establishes that the owner has the edit.
+
+**Feedback handoff acceptance.** On a host with background completion, verify [`wedjat watch`](agents/operations.md#watch-for-feedback) resumes the coordinator without posting to the thread. Submit again between processing the first page and rearming from its saved cursor. Confirm both submissions are handled once. The [T3 fallback test](../tests/runtime/watcher.test.ts) checks command mode skips automatic startup and an idle thread receives only the short notice.
 
 ## 3. Cover the full review experience
 
@@ -86,4 +88,4 @@ The initial install and cached reuse each used a fresh `WEDJAT_HOME`. In both ru
 
 The v0.1.0 macOS run passed 59 Vitest tests, 23 Bun tests, 6 media tests, 18 isolation tests and 21 browser end-to-end tests. A separate [performance sample](../tests/e2e/performance.e2e.ts) recorded input and scroll timing in an emulated phone viewport.
 
-Use the [development commands](../README.md#development-checks) and [browser test guide](e2e.md). Record the exact build, host, review route and observed result for each outstanding check. Keep invitations, private captures, reviews and credentials outside the repository.
+Use the [development commands](development.md#development-checks) and [browser test guide](e2e.md). Record the exact build, host, review route and observed result for each outstanding check. Keep invitations, private captures, reviews and credentials outside the repository.

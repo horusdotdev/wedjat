@@ -16,9 +16,11 @@ WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
 "$WEDJAT" run examples/project-personas.js
 ```
 
-The [concept review](product-concepts.js) gives each HTML overview direction its own `walkthrough` steps. Both use the [same live controls](assets/walkthrough.html). **Share trip** opens the itinerary, switches to **Ticket** and previews Nico’s boarding pass. **Send a ticket** goes directly to Nico’s ticket and previews it in one fewer step. No message is sent.
+The [concept review](product-concepts.js) gives each HTML overview direction its own `walkthrough` steps. Both use the [same live controls](assets/walkthrough.html). **Share trip** opens the itinerary, swipes left across the summary and previews Nico’s boarding pass. **Send a ticket** starts with the ticket selected. No message is sent.
 
-Watch each direction run once on the [private demo](../README.md#try-a-review). Use **Replay** to restart it. Switch to **Trip details** midway and wait to confirm that your input stops the sequence. Add a message and preview it manually. Reduced motion suppresses automatic playback. You can send a general note before choosing **Review screens**. The detail screens remain unguided.
+Open the [private demo](../docs/development.md#try-a-review). Both directions wait for **Play**. Start **Share trip** and watch the tap and swipe indicators. Try **Pause** and **Resume**, then play the other direction to pause the first. **Replay** starts a direction from scratch.
+
+To take over, swipe right on the ticket summary or tap **Trip details** before the preview opens. Wait to confirm the walkthrough stops, then add a message and preview it manually. Try again with reduced motion enabled. You can send a general note before choosing **Review screens**. The detail screens remain unguided.
 
 The audit asks whether to address an issue. The first-use debrief illustrates how to report a prediction without claiming completion. The persona example asks two independent questions. In the first scenario, Wedjat highlights the suggested option. Open the separate suggestion button to read the rationale.
 
@@ -51,7 +53,7 @@ After all attempts, share the [separate debrief](first-use-testing.js) only with
 
 ## Try an interactive prototype
 
-This [publisher](interactive.js) opens just the [sharing sheet](assets/share.html) as a standalone proposal in v0.1.5. Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
+This [publisher](interactive.js) opens just the [sharing sheet](assets/share.html) as a standalone proposal in v0.1.11. Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
 
 ```sh
 WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
@@ -81,7 +83,7 @@ JS
 
 ## Collect a decision and show the change
 
-For local testing in a private terminal, use the audit's returned ID as `REVIEW_ID`. Give only the designated decision maker access to the invitation file. The origin alone grants no access. Agents sharing a review should follow [private handoff](../docs/agents/operations.md#private-handoff). In [T3 Code](../docs/agents/operations.md#t3-code), issue feedback or decision links through the reviewer-link helper to start watching for submissions automatically. Send the live link directly in the reviewer's private thread.
+For local testing in a private terminal, use the audit's returned ID as `REVIEW_ID`. Give only the designated decision maker access to the invitation file. The origin alone grants no access. Agents sharing a review should follow [private handoff](../docs/agents/operations.md#private-handoff). Use the [background command](../docs/agents/operations.md#private-handoff) when the host can resume on completion. The [T3 helper](../docs/agents/operations.md#t3-code) provides a fallback. Send the live link directly in the reviewer's private thread.
 
 ```sh
 export REVIEW_ID='replace-with-the-audit-id'
