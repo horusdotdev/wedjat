@@ -35,10 +35,13 @@ if (
   (route === "t3" || process.env.T3CODE_CLI_PATH)
 ) {
   const { dirname, resolve } = await import("node:path");
-  const script = process.argv[3] && resolve(dirname(process.argv[3]), "watch-feedback.js");
+  const command =
+    process.argv[2] === "link"
+      ? ["notify"]
+      : process.argv[3] && ["run", resolve(dirname(process.argv[3]), "watch-feedback.js")];
   if (
-    !script ||
-    !Bun.spawnSync([process.execPath, "run", script], {
+    !command ||
+    !Bun.spawnSync([process.execPath, ...command], {
       env: { ...process.env, WEDJAT_WATCH_ACTION: "start" },
       stdin: "ignore",
       stdout: "ignore",
@@ -47,7 +50,7 @@ if (
     }).success
   ) {
     console.error(
-      "Could not confirm T3 feedback notifications. Check watch-feedback.js before handoff.",
+      "Could not confirm T3 feedback notifications. Check wedjat notify before handoff.",
     );
   }
 }

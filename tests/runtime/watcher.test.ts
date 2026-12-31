@@ -46,8 +46,8 @@ test("T3 watch wakes on submissions, retries safely, deduplicates and never rest
   const owner = join(dir, "owner.json");
   const state = join(dir, "t3-watch.sqlite");
   const runner = resolve("dist/wedjat");
-  const link = resolve("skills/wedjat/scripts/reviewer-link.js");
-  const watcher = resolve("skills/wedjat/scripts/watch-feedback.js");
+  const link = "link";
+  const watcher = "notify";
   const thread = "thread:delegated-task:command%3Afixture";
   const env = {
     HOME: home,
@@ -87,12 +87,12 @@ echo "$4" >> "$HOME/messages"
     { mode: 0o700 },
   );
   function run(script: string, extra: NodeJS.ProcessEnv = {}) {
-    const path = script === link || script === watcher;
-    const result = Bun.spawnSync([runner, "run", ...(path ? [script] : [])], {
+    const builtin = script === link || script === watcher;
+    const result = Bun.spawnSync([runner, builtin ? script : "run"], {
       env: { ...env, ...extra },
       cwd: home,
       timeout: 12000,
-      stdin: Buffer.from(path ? "" : script),
+      stdin: Buffer.from(builtin ? "" : script),
       stdout: "pipe",
       stderr: "pipe",
     });

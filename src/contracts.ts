@@ -59,6 +59,8 @@ export interface Finding {
   evidence: string;
   recommendation: string;
   verify: string;
+  /** Highlight a rectangle on the first variant's first screenshot. Coordinates are fractions from its top left, with positive dimensions entirely inside the image. */
+  focus?: { x: number; y: number; width: number; height: number };
 }
 export interface Suggestion {
   choices: string[];

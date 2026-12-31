@@ -185,7 +185,7 @@
   }
 }
 
-.media-strip[role="dialog"] .media-ink {
+.media-strip[role="dialog"] :is(.media-ink, .finding-overlay) {
   width: var(--ink-width);
   height: var(--ink-height);
   translate: var(--ink-offset);

@@ -3,12 +3,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   type Ref,
 } from "react";
-import type { Annotation } from "../contracts";
+import type { Annotation, Finding } from "../contracts";
 import CommentLayer from "./CommentLayer";
-import { rotateBox, type GestureOptions } from "./useCommentGesture";
+import { position, rotateBox, type GestureOptions } from "./useCommentGesture";
 import type { CommentControls } from "./index";
 import { constrain, fitScale, initialView, magnify, type Size, type View } from "./layout";
 
@@ -23,6 +24,7 @@ interface Props extends Pick<Annotation, "variantId" | "assetId" | "screen" | "t
   children: ReactNode;
   ref?: Ref<InlineActions>;
   comments?: CommentControls;
+  focus?: Finding["focus"];
   room: Size;
   size: Size;
   tool: Tool;
@@ -38,6 +40,7 @@ export function InlinePreview({
   ref,
   children,
   comments,
+  focus,
   room,
   size,
   tool,
@@ -147,6 +150,23 @@ export function InlinePreview({
       data-dragging-surface={!!comments && (tool === "draw" || zoom > 1)}
     >
       {children}
+      {focus && (
+        <div
+          className="finding-overlay"
+          aria-hidden="true"
+          style={viewer ? undefined : { width, height }}
+        >
+          <div
+            className="finding-focus"
+            style={
+              {
+                ...position(rotateBox(focus, viewer?.turns ?? 0)),
+                "--focus-unit": (viewer ? 1 : 1 / zoom) + "px",
+              } as CSSProperties
+            }
+          />
+        </div>
+      )}
       {comments && tool !== "try" && (
         <div ref={ink} className="media-ink" style={viewer ? undefined : { width, height }}>
           <CommentLayer

@@ -1,6 +1,6 @@
 # Releasing Wedjat
 
-The v0.1.11 candidate is local only. No release has been published for this pin. Use [agent setup](agents/setup.md) for a verified local build without GitHub credentials. The procedure below covers a future release for macOS arm64 and Linux x64. Follow the [acceptance plan](plan.md#5-ship-to-agents) and record results against the exact candidate. Keep earlier receipts with their releases.
+Use the [standalone installer](agents/setup.md) to install or update Wedjat. Maintainers build and verify releases on macOS arm64 and Linux x64. Follow the [acceptance plan](plan.md#5-ship-to-agents) and record results against the exact candidate. Keep earlier receipts with their releases.
 
 ## Prepare one build per host
 
@@ -37,7 +37,7 @@ bun scripts/release/release.ts assemble dist/release dist/verified/*
 cat dist/release/manifest.json
 ```
 
-Review the target list and the [release acceptance checks](plan.md#5-ship-to-agents). The output contains one raw executable per verified target, for example `wedjat-v0.1.11-darwin-arm64`. The JSON manifest lists the version, tag and assets with their names, OS, architecture, sizes in bytes and SHA-256 digests. `SHA256SUMS` covers the executables and the manifest.
+Review the target list and the [release acceptance checks](plan.md#5-ship-to-agents). The output contains one raw executable per verified target, for example `wedjat-v0.1.12-darwin-arm64`. The JSON manifest lists the version, tag and assets with their names, OS, architecture, sizes in bytes and SHA-256 digests. `SHA256SUMS` covers the executables and the manifest.
 
 When approved for publication, verify that the existing remote tag points to the tested revision. Publish from the same checkout with write access to [horusdotdev/wedjat](https://github.com/horusdotdev/wedjat). Set `EXPECTED_VISIBILITY` to the approved repository visibility (`PUBLIC` or `PRIVATE`) before uploading.
 
@@ -53,28 +53,21 @@ Keep published tags and assets immutable. Use a new version for a changed binary
 
 ## Install a pinned release
 
-After publication, optionally fetch a pinned binary from the repository root. The host needs a POSIX shell, standard system tools including either `shasum` or `sha256sum`, and an executable local cache supporting hard links. On a cache miss, the download helper uses GitHub CLI to retrieve the release assets.
+Use the [public installer](../scripts/install.sh) after publication. From this checkout, verify a fresh install in a temporary directory on each target without GitHub credentials.
 
 ```sh
-export WEDJAT_SOURCE_DIR="$PWD"
-WEDJAT="$(sh "$WEDJAT_SOURCE_DIR/skills/wedjat/scripts/bootstrap.sh" 0.1.11)" || exit 1
+export WEDJAT_BIN_DIR="$(mktemp -d)"
+WEDJAT="$(sh scripts/install.sh --version 0.1.12)" || exit 1
 "$WEDJAT" --version
-"$WEDJAT" types
+"$WEDJAT" docs operations
+"$WEDJAT" update --check
 ```
 
-The script selects the exact tag and platform asset, checks the matching line in `SHA256SUMS` before execution, and verifies the reported version. The first download trusts the GitHub release publisher. For independent verification, set `WEDJAT_SHA256` to the platform executable's 64-character lowercase digest from a trusted separate channel. This pin applies to cache hits too.
-
-The default location is `${XDG_CACHE_HOME:-$HOME/.cache}/wedjat/v0.1.11/<os>-<arch>/wedjat`. Set `WEDJAT_CACHE_DIR` to an absolute, private, user-owned directory to change the cache root. Parallel downloads use separate temporary directories and publish complete files without overwriting existing ones. Every lookup rechecks the digest. To require a cache hit without any GitHub calls, use the same checkout and cache.
-
-```sh
-WEDJAT="$(WEDJAT_OFFLINE=1 sh "$WEDJAT_SOURCE_DIR/skills/wedjat/scripts/bootstrap.sh" 0.1.11)" || exit 1
-"$WEDJAT" --version
-```
+The installer trusts the GitHub release publisher. It checks the checksum of the platform asset against the release's `SHA256SUMS` before execution, verifies its reported version and activates a link in the user bin directory. `wedjat update` uses the embedded installer. Earlier versions remain in the sibling `.wedjat` directory for ongoing reviews.
 
 ## Recover from failure
 
-- For a failed release download, confirm the tag and both required assets with `gh release view v0.1.11 --repo github.com/horusdotdev/wedjat --json assets`. Check GitHub CLI authentication if prompted. Keep credentials out of scripts, command arguments and logs. A local build remains available through [agent setup](agents/setup.md).
-- For a checksum failure, stop and compare against a trusted digest. If the cache is damaged, use a fresh private cache root and reinstall the pinned version. Keep every executable used by a running owner.
+- For a failed download, check the tag, platform binary and checksum file on the [releases page](https://github.com/horusdotdev/wedjat/releases). A checksum failure must stop the installation. Keep the existing executable intact.
 - Keep review data separate from the cache. Use the original executable for active sessions. Before upgrading a review, stop its owner and back up the review data. Test migration and restore on a copy before claiming compatibility. Side-by-side binaries alone do not prove data compatibility.
 
 ## Back up and restore a review

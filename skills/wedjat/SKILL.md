@@ -5,6 +5,6 @@ description: Publish visual work to a local Wedjat review, share a private revie
 
 # Wedjat
 
-This optional entry point uses Wedjat’s built-in guides. Start with `docs/agents/setup.md` in a trusted [Wedjat checkout](https://github.com/horusdotdev/wedjat). If the checkout is missing, follow the [setup guide](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md). No skill installation is required.
+This optional entry point uses Wedjat’s built-in guides. Check for Wedjat first. If missing, ask before installing unless the user already requested installation. Follow the [standalone setup guide](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md). Avoid installing a checkout or development tools.
 
 From a configured shell, read `"$WEDJAT" docs operations` and the matching [workflow](references/workflows.md) before publishing. Use `"$WEDJAT" types` for current declarations. Keep credentials, evidence and feedback private.

@@ -1,6 +1,7 @@
 import { version } from "../../package.json";
 import { wedjat } from "./client";
 import { runScript } from "./script";
+import { update, updateUsage } from "./update";
 import { watch, watchUsage } from "./watch";
 const topics = [
   "setup",
@@ -14,6 +15,10 @@ const topics = [
 const usage = `Wedjat ${version}
   wedjat run [script.js]  Execute trusted local JavaScript, or read stdin
   ${watchUsage}
+  ${updateUsage} Check for updates or install the latest release
+  wedjat demo             Start the interactive train ticket review
+  wedjat link             Issue a private reviewer link (see docs operations)
+  wedjat notify           Manage T3 feedback notifications (see docs operations)
   wedjat serve ID         Own an existing review in the foreground
   wedjat types            Print the code mode TypeScript interface
   wedjat docs [topic]     Show examples or a built-in guide
@@ -107,10 +112,19 @@ Use parent with the observed revision number to update an existing item.
 Use r.stop() to stop the session. Opening again resumes the same review.
 WEDJAT_HOME defaults to ~/.wedjat. WEDJAT_IDLE_MS defaults to 1800000.`,
       );
+    case "link":
+    case "notify":
+    case "demo": {
+      if (arg !== undefined) throw new Error("Unexpected argument. See wedjat docs operations.");
+      const { runBundled } = await import("./bundled");
+      return console.log(JSON.stringify(await runBundled(command)));
+    }
     case "types":
       return console.log(await Bun.file(import.meta.dir + "/wedjat.d.ts").text());
     case "watch":
       return watch(arg, options);
+    case "update":
+      return update(arg, options);
     case "peer-daemon":
       return (await import("../link/daemon")).runPeer(arg ? [arg] : []);
     case "serve":

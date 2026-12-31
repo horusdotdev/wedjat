@@ -2,13 +2,19 @@
 
 Read `"$WEDJAT" docs operations` for code mode, publication, private handoff and submitted feedback.
 
-Present the audit directly in Wedjat. Use one `finding` per observation. Include `severity` (high, medium, low or keep), `heuristic`, `evidence` with verification basis and consequence, `recommendation` and `verify` inside the item's `finding` field. Show the observed state. Keep sensitive source references in private audit notes. A separate HTML report is optional.
+## One problem, one place to decide
 
-Share a private live review and check how the host delivers submitted feedback. For each authorized fix, publish a new `change` with `sourceId` set to the original finding ID and matched `before` and `after` variants. Ask whether the result addresses the finding. Keep selection, implementation, change approval and permission to merge distinct.
+Give each independently actionable issue a stable `finding` ID. Title it with the specific problem and keep the first sentence of `evidence` short enough to read on a phone. Say what happened, where and why it matters. Use `recommendation` for the smallest useful fix. Include severity, heuristic and an observable check in `verify`. Keep private details and source paths outside the review.
+
+Capture the exact state where the issue appears. For a visible problem, draw attention to it with `finding.focus` on the **first artifact of the first variant**, a PNG, JPEG, WebP or AVIF screenshot. Measure from the top left of the original image and divide x and width by image width, y and height by image height. Use fractions within the image and positive dimensions. Omit the rectangle for nonvisual findings. Recheck it when the screenshot changes.
+
+- **Finding alone.** The reviewer chooses **Address issue** or **Dismiss**. For a strength, use `severity: "keep"` and explain what should survive changes.
+- **Fix available.** Publish a `change` with `sourceId` pointing to the finding. Reuse its first screenshot as **Before** and show **After** at the same scope. Wedjat shows the problem and comparison together. The decision addresses the fix. Never create an unrelated comparison, link by title, or ask for approval of the finding again.
+- **Already have both?** Publish both items together with `review.publish([finding, change])`, finding first. Share one review link granting access to both. If the reviewer already received a scoped link, check its item list. A newly published change may need a new invitation.
 
 ## Example finding
 
-Use a short question that the reviewer can approve, discard or comment on. Match the screenshot to the stated scope. For a strength, choose `severity: "keep"` and explain what should survive changes.
+In this example the button spans the lower part of a 750 × 1000 screenshot. The issue stays visible above the evidence.
 
 ```js
 await review.publish({
@@ -20,8 +26,10 @@ await review.publish({
   scope: { locale: "en", width: 375, height: 500, state: "Two tickets" },
   finding: {
     severity: "medium",
+    focus: { x: 0.045, y: 0.73, width: 0.91, height: 0.12 },
     heuristic: "H2 · Match between the system and the real world",
-    evidence: "Mockup inspection only. ‘Share trip’ could mean sharing an itinerary.",
+    evidence:
+      "‘Share trip’ could send the whole itinerary instead of one ticket. Mockup inspection only.",
     recommendation: "Name the single ticket in the action and confirm the passenger.",
     verify: "Check what organizers expect and which ticket the companion receives.",
   },
@@ -29,9 +37,9 @@ await review.publish({
 });
 ```
 
-## After triage
+## Add the proposed change
 
-Check the designated reviewer’s latest submitted decision on the relevant revision. A selected finding identifies work to consider. Respect the user’s scope before making changes. Preserve deferred and unanswered items. After implementing and testing an authorized fix, ask for a separate decision in the same review.
+Use the same review. For a later iteration, check the designated reviewer’s latest submitted decision on the relevant revision. Preserve prior decisions and unsent notes. A rejection of a fix does not dismiss the issue. Ask before implementing unless the user has already authorized the work. Label prototypes clearly and verify implemented fixes before sharing.
 
 ```js
 await review.publish({

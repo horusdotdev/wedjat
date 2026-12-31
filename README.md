@@ -11,11 +11,11 @@ Review what your coding agent proposes before it changes your app. Open a privat
 Paste this into your coding agent to open the review above. It uses fictional passengers and tickets.
 
 ```text
-Show me the Wedjat train ticket demo. Follow the setup guide at
+Show me the Wedjat train ticket demo. If Wedjat is missing, ask me
+before installing the standalone binary. Follow the setup guide at
 https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md
-and read the operations guide. From the Wedjat checkout, run
-examples/product-concepts.js with Wedjat. Send me the private review
-link here and watch for feedback. Leave my project untouched.
+and read the operations guide. Run wedjat demo, send me the private
+review link here and watch for feedback. Leave my project untouched.
 ```
 
 Press **Play** on either walkthrough. Which way makes it easier to send Nico only his ticket? Open **Review screens**, select **Sharing sheet**, and switch to **Try** to use it yourself. In **Comment** mode, press and hold to pin a note or drag after holding to mark an area.
@@ -44,6 +44,12 @@ Install all four with their shared [review setup](https://github.com/horusdotdev
 ```sh
 npx skills add horusdotdev/skills --skill human-review-setup product-concepts usability-review first-use-testing project-personas
 ```
+
+## Install or update
+
+Ask your agent to [install Wedjat](docs/agents/setup.md) from [GitHub Releases](https://github.com/horusdotdev/wedjat/releases). The standalone download includes the demo, reviewer, agent guides and feedback tools. You can skip the development toolchain.
+
+Run `wedjat update --check` to check for a new version and `wedjat update` to install it. If you have an earlier build without this command, ask your agent to install the standalone binary alongside it.
 
 ## Where your review lives
 

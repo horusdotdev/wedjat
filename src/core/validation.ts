@@ -139,6 +139,18 @@ const finding = z.strictObject({
   evidence: text,
   recommendation: text,
   verify: text,
+  focus: z
+    .strictObject({
+      x: coordinate,
+      y: coordinate,
+      width: coordinate.positive(),
+      height: coordinate.positive(),
+    })
+    .refine(
+      ({ x, y, width, height }) => x + width <= 1 && y + height <= 1,
+      "Keep the highlighted area inside the screenshot.",
+    )
+    .optional(),
 });
 const suggestion = z.strictObject({
   choices: z.array(id).min(1).max(128),

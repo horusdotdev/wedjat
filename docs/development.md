@@ -2,9 +2,9 @@
 
 One executable contains the reviewer web app, local server and JavaScript runner. Each review has one writable owner, its own SQLite database and a private collection of artifacts. The owner stays available after an agent's script exits. A host such as T3 Code can forward its loopback port to the reviewer. Agents need no MCP configuration.
 
-## Use the pinned runner
+## Work from source
 
-Start with [agent setup](agents/setup.md). Wedjat builds and verifies a local executable from [source](https://github.com/horusdotdev/wedjat). No installed skill, GitHub login or published release is required.
+For a regular installation use the [standalone release](agents/setup.md). The following commands are for contributors building and testing a checkout.
 
 For a fresh checkout on macOS or Linux, use Git, Python 3.9+, Bun, Vite+ (`vp`) and pnpm. If you already have the project, start at its root and skip the first two lines.
 
@@ -23,7 +23,7 @@ Setup reuses the verified cache on later runs. Use `"$WEDJAT" docs operations` t
 
 ## Build from source
 
-To compile local edits for development, run `vp run build` from the repository root after installing dependencies. Use `dist/wedjat` directly for that build. The native executable contains the reviewer web app, code mode types and guides. It runs without a separate JavaScript runtime or source checkout. Host-specific helpers, such as the optional T3 feedback watcher, live in the source tree.
+To compile local edits for development, run `vp run build` from the repository root after installing dependencies. Use `dist/wedjat` directly for that build. The native executable contains the reviewer web app, code mode types and guides. It runs without a separate JavaScript runtime or source checkout. The executable includes the optional T3 feedback watcher and the sharing demo.
 
 ## Try a review
 

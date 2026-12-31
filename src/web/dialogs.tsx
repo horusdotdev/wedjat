@@ -283,6 +283,7 @@ export function FeedbackSheet({
 }: DialogProps & { entries: Reply[]; sent: (receipt: Submission) => void }) {
   const [selected, setSelected] = useState(() => new Set(entries.map(targetKey)));
   const batch = entries.filter((d) => selected.has(targetKey(d)));
+  const conflict = session.conflictingFix(batch);
   const blocked = [...session.pending.values()];
   const stale = !session.batch && batch.some((d) => session.stale(d));
   return (
@@ -297,6 +298,12 @@ export function FeedbackSheet({
         <p className="notice" role="status">
           {blocked.length} pending or conflicting {blocked.length === 1 ? "edit" : "edits"}{" "}
           excluded.
+        </p>
+      )}
+      {conflict && (
+        <p className="notice" role="alert">
+          You dismissed “{conflict.title}” but approved its fix. Uncheck one decision or send both
+          if you meant to do this.
         </p>
       )}
       {entries.length > 1 && !session.batch && (

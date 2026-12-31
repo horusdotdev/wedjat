@@ -53,7 +53,7 @@ After all attempts, share the [separate debrief](first-use-testing.js) only with
 
 ## Try an interactive prototype
 
-This [publisher](interactive.js) opens just the [sharing sheet](assets/share.html) as a standalone proposal in v0.1.11. Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
+This [publisher](interactive.js) opens just the [sharing sheet](assets/share.html) as a standalone proposal in v0.1.12. Run the following in a private terminal on the review machine, then set `REVIEW_ID` to the returned ID. Save the view-only invitation in a private temporary directory.
 
 ```sh
 WEDJAT="${WEDJAT:-$PWD/dist/wedjat}"
@@ -62,7 +62,7 @@ export REVIEW_ID='replace-with-the-prototype-id'
 INVITE_DIR="$(mktemp -d)" || exit 1
 export INVITE_DIR
 REVIEWER_ORIGIN=local REVIEWER_AUTHOR=demo REVIEWER_ACCESS=view \
-  "$WEDJAT" run skills/wedjat/scripts/reviewer-link.js > "$INVITE_DIR/link.json"
+  "$WEDJAT" link > "$INVITE_DIR/link.json"
 ```
 
 Open the URL from `$INVITE_DIR/link.json` privately, omitting the surrounding quotes. The sheet opens on **Trip details**. Type a fictional message, select **Ticket** in Wedjat and check that the sheet shows seat 12B. Switch the prototype to dark mode and return to **Trip details**. The message should survive. Try the product’s two buttons as well. They should show the same information as the Preview options.
@@ -112,7 +112,7 @@ To **acknowledge delivery**, set `INBOX_DIR` to an absolute, private directory y
 "$WEDJAT" run examples/receive.js
 ```
 
-After the designated human submits approval, publish a **new** change once. The example checks the latest submitted decision on the current finding revision. Open the same review to judge the result separately.
+After the designated human submits approval, publish a **new** change once. The example checks the latest submitted decision on the current finding revision. Open the same review to judge the fix alongside the original evidence.
 
 ```sh
 "$WEDJAT" run examples/change.js

@@ -89,7 +89,11 @@ if (action === "start") {
   const ms = Number(duration);
   if (!Number.isSafeInteger(ms) || ms < 1000 || ms > 7 * 86400000)
     throw new Error("Set WEDJAT_WATCH_MS between 1000 and 604800000.");
-  if (!process.argv[3]) throw new Error("Run watch-feedback.js by path.");
+  const command =
+    process.argv[2] === "notify"
+      ? ["notify"]
+      : process.argv[3] && ["run", resolve(process.argv[3])];
+  if (!command) throw new Error("Run wedjat notify or watch-feedback.js by path.");
   await wedjat.attach(id);
   // Serialize concurrent handoffs. A second thread must never redirect an active watch.
   const pid = db
@@ -97,7 +101,7 @@ if (action === "start") {
       const state = current();
       checkTarget(state);
       if (live(state)) return state.pid;
-      const child = spawn(process.execPath, ["run", resolve(process.argv[3])], {
+      const child = spawn(process.execPath, command, {
         detached: true,
         cwd: home,
         stdio: "ignore",

@@ -34,7 +34,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import type { Item, Submission } from "../contracts";
+import type { Finding, Item, Submission } from "../contracts";
 import { assetUrl, execute, initialize, subscribe } from "../fate/browser";
 import MediaStrip from "../media";
 import { useComments } from "./Comments";
@@ -65,7 +65,16 @@ import {
   queueTab,
   type QueueTab,
 } from "./queue";
-import { context, describe, humanError, itemKey, ready, type Reply, Review } from "./review";
+import {
+  context,
+  decisionLabels,
+  describe,
+  humanError,
+  itemKey,
+  ready,
+  type Reply,
+  Review,
+} from "./review";
 import "./styles.css";
 import "./overlayScrollbars";
 
@@ -106,12 +115,13 @@ function initialScreen(session: Review) {
   const { items } = session.snapshot;
   const linked = new URLSearchParams(location.search).get("item");
   const target = items.find((i) => i.id === linked);
-  if (target) return target;
+  if (target) return session.screenTarget(target);
   let remembered: string | null = null;
   try {
     remembered = sessionStorage.getItem(bookmark(session));
   } catch {}
-  const last = items.find((i) => i.id === remembered);
+  const saved = items.find((i) => i.id === remembered);
+  const last = saved && session.screenTarget(saved);
   // Restore an unfinished edit, but avoid reopening last round's sent approval.
   if (
     last &&
@@ -124,7 +134,34 @@ function initialScreen(session: Review) {
     items.find((i) => i.kind === "overview") ??
     reviewQueue(session, items).todo[0] ??
     last ??
-    items[0]
+    (items[0] && session.screenTarget(items[0]))
+  );
+}
+
+function FindingSummary({ finding, open }: { finding: Finding; open: () => void }) {
+  const keep = finding.severity === "keep";
+  return (
+    <button
+      className="finding-summary"
+      aria-haspopup="dialog"
+      aria-label={finding.severity + " · Evidence and recommendation"}
+      onClick={open}
+    >
+      <span className="finding-copy">
+        <span>
+          <strong>{keep ? "Strength" : "Problem"}</strong>
+          {finding.evidence}
+        </span>
+        <span>
+          <strong>{keep ? "Keep" : "Fix"}</strong>
+          {finding.recommendation}
+        </span>
+      </span>
+      <span className="finding-more">
+        {finding.severity}
+        <ChevronRight />
+      </span>
+    </button>
   );
 }
 
@@ -215,7 +252,8 @@ function ReviewPage({ session }: { session: Review }) {
     () => new URLSearchParams(location.search).get("variant") ?? undefined,
   );
   const remembered = useRef(new Map<string, string>());
-  const item = pinned ?? items[0];
+  const selected = pinned ?? items[0];
+  const item = selected && session.screenTarget(selected);
   const rows = filtered(session, filters);
   const groups = reviewQueue(session, rows);
   const visible = groups[tab];
@@ -272,8 +310,8 @@ function ReviewPage({ session }: { session: Review }) {
     document.title = review.title + " · Wedjat";
   }, [dark, review.title]);
   useEffect(() => {
-    if (!pinned && item) pin(item);
-  }, [pinned, item]);
+    if (item && pinned !== item) go(item);
+  }, [pinned, item, go]);
   // The initial screen can also have a private draft before the first navigation.
   useEffect(() => {
     if (!item) return;
@@ -422,7 +460,13 @@ function ReviewPage({ session }: { session: Review }) {
   const previous = [...session.drafts.values()]
     .filter((d) => d.itemId === item.id && d.revision < item.revision)
     .sort((a, b) => b.revision - a.revision)[0];
-  const links = items.filter((i) => i.sourceId === item.id || i.id === item.sourceId);
+  const sourceFinding = session.sourceFinding(item);
+  const finding = sourceFinding?.finding ?? item.finding;
+  const heading = session.screenTitle(item);
+  const decision = decisionLabels(item, !!sourceFinding);
+  const links = items.filter(
+    (i) => i.sourceId === item.id || (i.id === item.sourceId && session.screenTarget(i) === i),
+  );
   const reply = session.reply(item);
   const votes = reply.choices ?? [];
   const count = session.feedbackCount;
@@ -434,7 +478,7 @@ function ReviewPage({ session }: { session: Review }) {
       ? "Retry delivery"
       : "Send feedback";
   const collaborators = rows.filter((r) => r.section === item.section && r.kind === "concept");
-  const message = item.question || item.finding?.recommendation;
+  const message = item.question;
   const tools = { session, close };
   function choose(id: string) {
     if (!item || !ready(item, id)) return;
@@ -458,7 +502,7 @@ function ReviewPage({ session }: { session: Review }) {
     if (session.revoked) return;
     if (!entries && session.pending.size) return setFeedback({ type: "recover" });
     if (entries && !entries.length) return announce("No changes to send");
-    if (entries && !chooseSubset) {
+    if (entries && !chooseSubset && !session.conflictingFix(entries)) {
       const receipt = await session.submit(entries);
       if (receipt) return sent(receipt);
     }
@@ -495,7 +539,10 @@ function ReviewPage({ session }: { session: Review }) {
     canDecide &&
     !overview &&
     item.kind !== "concept" &&
-    (!available || item.variants.some((v) => v.role !== "before" && ready(item, v.id)));
+    (!available ||
+      item.variants.some(
+        (v) => (item.kind === "finding" || v.role !== "before") && ready(item, v.id),
+      ));
   function toggleDecision(decision: "approve" | "discard") {
     session.edit(item, { decision: reply.decision === decision ? undefined : decision });
     if (tab === "later" || queueTab(session, item) === "todo") setTab("todo");
@@ -512,7 +559,7 @@ function ReviewPage({ session }: { session: Review }) {
           </Press>
           <div className="head-copy">
             <div className="head-title">
-              <h1 title={item.title + " · " + context(item)}>{item.title}</h1>
+              <h1 title={heading + " · " + context(item)}>{heading}</h1>
               {hasUpdate && (
                 <button
                   className="revision-update"
@@ -525,7 +572,7 @@ function ReviewPage({ session }: { session: Review }) {
                 </button>
               )}
             </div>
-            {!message && !overview && <small>{context(item)}</small>}
+            {!message && !finding && !overview && <small>{context(item)}</small>}
           </div>
           {canGiveFeedback && (
             <SaveNotice session={session} current={key} recover={() => setPanel("recover")} />
@@ -550,15 +597,14 @@ function ReviewPage({ session }: { session: Review }) {
           <Press className="icon" label="Review options" onPress={() => setPanel("options")}>
             <Ellipsis />
           </Press>
-          {message && <Description key={key} text={message} open={() => setPanel("description")} />}
+          {finding ? (
+            <FindingSummary finding={finding} open={() => setPanel("details")} />
+          ) : (
+            message && <Description key={key} text={message} open={() => setPanel("description")} />
+          )}
         </header>
-        {(item.finding || item.suggestion || previous || links.length > 0) && (
+        {(item.suggestion || previous || links.length > 0) && (
           <div className="context-actions">
-            {item.finding && (
-              <button onClick={() => setPanel("details")}>
-                {item.finding.severity} · Evidence
-              </button>
-            )}
             {item.suggestion && (
               <Press dialog className="suggestion" onPress={() => setPanel("details")}>
                 <Sparkles />
@@ -571,7 +617,7 @@ function ReviewPage({ session }: { session: Review }) {
             )}
             {previous && (
               <button onClick={() => setPanel("revisions")}>
-                r{previous.revision} · {describe(previous) || "Previous feedback"}
+                r{previous.revision} · {describe(previous, item) || "Previous feedback"}
               </button>
             )}
             {links.map((link) => (
@@ -586,6 +632,7 @@ function ReviewPage({ session }: { session: Review }) {
             <MediaStrip
               key={key}
               item={item}
+              sourceFinding={sourceFinding}
               assetUrl={assetUrl}
               choices={votes}
               activeId={active}
@@ -612,7 +659,12 @@ function ReviewPage({ session }: { session: Review }) {
           )}
         </section>
         {canDecide && !overview && item.kind !== "concept" && (
-          <div className="decisions" role="group" aria-label="Decision">
+          <div
+            className="decisions"
+            data-finding={!!sourceFinding || item.kind === "finding"}
+            role="group"
+            aria-label="Decision"
+          >
             <Press
               pressed={reply.decision === "approve"}
               className="approve"
@@ -620,7 +672,7 @@ function ReviewPage({ session }: { session: Review }) {
               onPress={() => toggleDecision("approve")}
             >
               <Check />
-              {reply.decision === "approve" ? "Approved" : "Approve"}
+              {reply.decision === "approve" ? decision.approved : decision.approve}
             </Press>
             <Press
               pressed={reply.decision === "discard"}
@@ -628,7 +680,7 @@ function ReviewPage({ session }: { session: Review }) {
               onPress={() => toggleDecision("discard")}
             >
               <X />
-              {reply.decision === "discard" ? "Discarded" : "Discard"}
+              {reply.decision === "discard" ? decision.discarded : decision.discard}
             </Press>
           </div>
         )}
@@ -650,7 +702,7 @@ function ReviewPage({ session }: { session: Review }) {
             >
               {canEdit && <MessageSquare />}
               <NoteEditor
-                label={overview ? "General feedback" : "Note for " + item.title}
+                label={overview ? "General feedback" : "Note for " + heading}
                 key={key}
                 ref={note}
                 placeholder={overview ? "General feedback" : "Add a note…"}
@@ -834,17 +886,25 @@ function ReviewPage({ session }: { session: Review }) {
         </Sheet>
       )}
       {panel === "details" && (
-        <Sheet title={item.title} close={close}>
-          {item.finding && (
+        <Sheet title={heading} close={close}>
+          {finding && (
             <>
+              {sourceFinding && heading !== sourceFinding.title && <h3>{sourceFinding.title}</h3>}
               <h3>
-                {item.finding.severity} · {item.finding.heuristic}
+                {finding.severity} · {finding.heuristic}
               </h3>
-              <p>{item.finding.evidence}</p>
+              <p>{finding.evidence}</p>
               <h3>Recommendation</h3>
-              <p>{item.finding.recommendation}</p>
+              <p>{finding.recommendation}</p>
               <h3>How to verify</h3>
-              <p>{item.finding.verify}</p>
+              <p>{finding.verify}</p>
+              {sourceFinding && heading !== item.title && <h3>{item.title}</h3>}
+              {message && <p>{message}</p>}
+              {sourceFinding && describe(session.reply(sourceFinding)) && (
+                <p className="muted">
+                  Original finding · {describe(session.reply(sourceFinding), sourceFinding)}
+                </p>
+              )}
             </>
           )}
           {item.suggestion && (

@@ -351,6 +351,20 @@ export class Authority {
     };
     if (!next.variants.length && !next.finding) fail("Publish at least one variant or finding.");
     if (next.kind === "overview") checkOverview(next);
+    if (next.finding?.focus) {
+      const first = next.variants[0];
+      const image = first?.artifacts[0];
+      if (
+        next.kind !== "finding" ||
+        !image ||
+        (first.status && first.status !== "ready") ||
+        image.mime === "text/html" ||
+        !previewFormats.has(image.mime)
+      )
+        fail("Highlight the first screenshot of a finding. Use a ready PNG, JPEG, WebP or AVIF.");
+      if (!input.finding && current?.variants[0]?.artifacts[0]?.id !== image.id)
+        fail("Supply the finding again to update or remove its highlight for the new screenshot.");
+    }
     if (next.suggestion?.choices.some((id) => !variants.has(id)))
       fail("Unknown suggested variant.");
     if (current) {
@@ -416,7 +430,7 @@ export class Authority {
     if (
       input.decision === "approve" &&
       item.variants.length &&
-      !item.variants.some((v) => exists(v.id) && v.role !== "before")
+      !item.variants.some((v) => exists(v.id) && (item.kind === "finding" || v.role !== "before"))
     )
       fail("Wait for the proposed evidence before approving.");
     const key = target(input),

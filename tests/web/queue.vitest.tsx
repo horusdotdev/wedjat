@@ -191,3 +191,116 @@ it("keeps notes open for decisions, protects bulk edits, and separates Later fro
   });
   expect(render(session).querySelector(".queue-empty")?.textContent).toContain("All caught up");
 });
+
+const issue: Item = {
+  ...items[0],
+  title: "Cómo jugar",
+  kind: "finding",
+  finding: {
+    severity: "high",
+    heuristic: "Visibility",
+    evidence: "Instructions obscure the start button.",
+    recommendation: "Move instructions above the control.",
+    verify: "Start a game.",
+  },
+};
+const fix: Item = {
+  ...items[1],
+  title: "Cómo jugar · Comparación",
+  kind: "change",
+  sourceId: issue.id,
+  publishedAt: 2,
+};
+
+it("uses the fix as the only target and retains the finding title, priority and searchable evidence", () => {
+  const session = review([issue, fix], []);
+  expect(session.screenTarget(issue)).toBe(fix);
+  expect(session.sourceFinding(fix)).toBe(issue);
+  expect(reviewQueue(session, session.snapshot.items).todo).toEqual([fix]);
+  for (const query of ["start button", "Comparación", issue.id, "Cómo jugar"]) {
+    expect(filtered(session, { query, severity: "high" })).toEqual([fix]);
+  }
+  expect(filtered(session, { severity: "low" })).toEqual([]);
+  const doc = render(session);
+  expect(doc.querySelectorAll(".queue-screen")).toHaveLength(1);
+  expect(doc.querySelector(".queue-screen strong")?.textContent).toBe(issue.title);
+  expect(doc.querySelector(".counts")?.textContent).toContain("0 of 1 reviewed");
+  expect(doc.querySelector(".queue-screen")?.textContent).toContain("high · Proposed fix");
+});
+
+it("labels contradictory legacy decisions separately and lets only the change count as done", () => {
+  const old = draft(issue, { decision: "discard", dirty: false });
+  const approval = draft(fix, { decision: "approve", dirty: false });
+  const session = review([issue, fix], [old, approval]);
+  const doc = render(session, "done");
+  expect(doc.querySelectorAll(".queue-screen")).toHaveLength(1);
+  expect(doc.querySelector(".queue-screen")?.textContent).toContain("Fix approved");
+  expect(doc.querySelector(".counts")?.textContent).toContain("1 of 1 reviewed");
+  expect(session.reply(issue)).toEqual(old);
+  expect(session.reply(fix)).toEqual(approval);
+  expect(session.sendable).toHaveLength(0);
+  expect(reviewQueue(review([issue, fix], [old]), [issue, fix]).todo).toEqual([fix]);
+});
+
+it("preserves source drafts, unsent decisions, conflicts and pending delivery without retargeting them", () => {
+  const note = draft(issue, { note: "My draft" });
+  const session = review([issue, fix], [note]);
+  expect(session.screenTarget(issue)).toBe(issue);
+  expect(session.sendable).toEqual([note]);
+  expect(filtered(session, { progress: "Unsent" })).toEqual([issue]);
+  expect(reviewQueue(session, [issue, fix]).todo).toEqual([issue, fix]);
+  session.drafts.clear();
+  session.pending.set(itemKey(issue), { draft: note, conflict: null });
+  expect(reviewQueue(session, [fix, issue]).todo).toEqual([issue, fix]);
+  expect(render(session).querySelector(".queue-screen")?.textContent).toContain("Conflict");
+  session.pending.clear();
+  session.batch = { retryKey: "retry", entries: [note] };
+  expect(session.screenTarget(issue)).toBe(issue);
+  session.batch = undefined;
+  expect(session.screenTarget(issue)).toBe(fix);
+  const approved = draft(issue, { decision: "approve" });
+  expect(review([issue, fix], [approved]).screenTarget(issue)).toBe(issue);
+});
+
+it("does not collapse a revised finding, an unrelated proposal or a grant restricted to one item", () => {
+  const revised = { ...issue, revision: 2, publishedAt: 3 };
+  const approved = draft(fix, { decision: "approve", dirty: false });
+  const session = review([revised, fix], [approved]);
+  expect(session.sourceFinding(fix)).toBeUndefined();
+  expect(filtered(session, { progress: "Open" })).toEqual([revised]);
+  for (const rows of [
+    [issue],
+    [fix],
+    [items[0], fix],
+    [issue, { ...fix, sourceId: undefined }],
+    [issue, { ...fix, kind: "proposal" as const }],
+  ]) {
+    const s = review(rows, []);
+    expect(filtered(s, {})).toEqual(rows);
+    expect(s.sourceFinding(fix)).toBeUndefined();
+  }
+});
+
+it("keeps every explicitly linked fix actionable, selecting the first unanswered one on a finding link", () => {
+  const second = { ...fix, id: "next", title: "Different fix" };
+  const session = review([issue, fix, second], [draft(fix, { decision: "discard" })]);
+  expect(session.screenTarget(issue)).toBe(second);
+  expect(filtered(session, {})).toEqual([fix, second]);
+  expect(session.screenTitle(fix)).toBe(fix.title);
+  expect(session.screenTitle(second)).toBe(second.title);
+  expect(render(session, "done").querySelector(".queue-screen")?.textContent).toContain(
+    "Fix rejected",
+  );
+});
+
+it("flags a pending finding dismissal sent together with the fix approval for confirmation", () => {
+  const dismissal = draft(issue, { decision: "discard" });
+  const approval = draft(fix, { decision: "approve" });
+  const session = review([issue, fix], [dismissal, approval]);
+  expect(session.conflictingFix(session.sendable)).toBe(issue);
+  expect(session.conflictingFix([approval])).toBeUndefined();
+  expect(session.conflictingFix([dismissal, { ...approval, decision: "discard" }])).toBeUndefined();
+  expect(session.conflictingFix([dismissal, { ...approval, revision: 0 }])).toBeUndefined();
+  session.batch = { retryKey: "retry", entries: [dismissal, approval] };
+  expect(session.conflictingFix(session.batch.entries)).toBeUndefined();
+});

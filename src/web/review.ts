@@ -62,11 +62,39 @@ const labels: Record<Decision, string> = {
   choose: "Chosen",
   defer: "Deferred",
 };
+export function decisionLabels(item: Item, fix: boolean) {
+  if (fix)
+    return {
+      approve: "Approve fix",
+      discard: "Reject fix",
+      approved: "Fix approved",
+      discarded: "Fix rejected",
+    };
+  if (item.kind === "finding") {
+    return item.finding?.severity === "keep"
+      ? { approve: "Keep", discard: "Dismiss", approved: "Kept", discarded: "Dismissed" }
+      : {
+          approve: "Address issue",
+          discard: "Dismiss",
+          approved: "Issue accepted",
+          discarded: "Dismissed",
+        };
+  }
+  return { approve: "Approve", discard: "Discard", approved: "Approved", discarded: "Discarded" };
+}
 export function describe(d: Feedback, item?: Item) {
   const choices = d.choices
     ?.map((choice) => item?.variants.find((v) => v.id === choice)?.title ?? choice)
     .join(" + ");
   if (d.decision === "choose" && choices) return choices;
+  if (item?.kind === "finding" && (d.decision === "approve" || d.decision === "discard")) {
+    const text = decisionLabels(item, false);
+    return d.decision === "approve" ? text.approved : text.discarded;
+  }
+  if (item?.kind === "change" && item.sourceId) {
+    if (d.decision === "approve") return "Change approved";
+    if (d.decision === "discard") return "Change rejected";
+  }
   if (d.decision) return labels[d.decision];
   if (d.request) return "Variants requested";
   return d.note?.trim() || d.annotations?.length ? "Note added" : "";
@@ -246,6 +274,8 @@ export class Journal {
 // writer per target. Awaiting a slow acknowledgement never locks another item.
 export class Review {
   snapshot: Snapshot;
+  private readonly sources = new Map<string, Item>();
+  private readonly fixes = new Map<string, Item[]>();
   private canWrite: (draft: Reply) => boolean;
   readonly drafts = new Map<string, Draft>();
   readonly pending = new Map<string, Pending>();
@@ -305,6 +335,7 @@ export class Review {
     if (snapshot.cursor < this.snapshot.cursor) return;
     if (snapshot !== this.snapshot) this.canWrite = writeAccess(snapshot);
     this.snapshot = snapshot;
+    this.indexFindings(snapshot.items);
     for (const draft of snapshot.drafts) this.record(draft);
     for (const submission of snapshot.submissions) {
       if (submission.author !== snapshot.principal.author) continue;
@@ -323,6 +354,74 @@ export class Review {
     this.offline = false;
     this.persist();
     this.emit();
+  }
+  // Only join items from this grant's snapshot. A change targets an ID, not
+  // a revision, so a newer finding must remain actionable in its own right.
+  private indexFindings(items: Item[]) {
+    this.sources.clear();
+    this.fixes.clear();
+    const findings = new Map(items.filter((i) => i.kind === "finding").map((i) => [i.id, i]));
+    for (const change of items) {
+      if (change.kind !== "change" || !change.sourceId) continue;
+      const source = findings.get(change.sourceId);
+      if (!source || (source.revision > 1 && source.publishedAt >= change.publishedAt)) continue;
+      this.sources.set(change.id, source);
+      const linked = this.fixes.get(source.id) ?? [];
+      linked.push(change);
+      this.fixes.set(source.id, linked);
+    }
+  }
+  sourceFinding(item: Item) {
+    const source = this.sources.get(item.id);
+    if (
+      source &&
+      source.id === item.sourceId &&
+      (source.revision === 1 || source.publishedAt < item.publishedAt)
+    )
+      return source;
+  }
+  // Keep the original target editable until existing work there is resolved.
+  // Never copy, merge or resubmit feedback under a different item ID.
+  screenTarget(item: Item): Item {
+    const changes = this.fixes.get(item.id);
+    if (!changes || this.sources.get(changes[0].id)?.revision !== item.revision) return item;
+    const key = itemKey(item);
+    const draft = this.drafts.get(key);
+    if (
+      this.pending.has(key) ||
+      (draft && this.unsent(draft)) ||
+      this.batch?.entries.some((entry) => targetKey(entry) === key)
+    )
+      return item;
+    return (
+      changes.find((change) => !this.reply(change).decision && !this.requested(change)) ??
+      changes[0]
+    );
+  }
+  screenTitle(item: Item) {
+    const source = this.sourceFinding(item);
+    return source && this.fixes.get(source.id)?.length === 1 && this.screenTarget(source) !== source
+      ? source.title
+      : item.title;
+  }
+  // An existing triage draft can predate the proposed change. Ask the
+  // reviewer to check both decisions before sending them together.
+  conflictingFix(entries: Reply[]) {
+    if (this.batch || !this.sources.size) return;
+    const dismissed = new Set(entries.filter((d) => d.decision === "discard").map(targetKey));
+    if (!dismissed.size) return;
+    for (const entry of entries) {
+      if (entry.decision !== "approve" || entry.variantId) continue;
+      const source = this.sources.get(entry.itemId);
+      if (
+        source &&
+        dismissed.has(itemKey(source)) &&
+        this.fixes
+          .get(source.id)
+          ?.some((change) => change.id === entry.itemId && change.revision === entry.revision)
+      )
+        return source;
+    }
   }
   private markSent(receipt: Submission) {
     for (const entry of receipt.entries) {

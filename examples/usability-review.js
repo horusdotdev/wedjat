@@ -8,6 +8,7 @@ const { items } = await review.publish({
   scope: { locale: "en", width: 375, height: 500, state: "Two tickets" },
   finding: {
     severity: "medium",
+    focus: { x: 0.045, y: 0.73, width: 0.91, height: 0.12 },
     heuristic: "H2 · Match between the system and the real world",
     evidence:
       "Mockup inspection only. “Share trip” could mean sharing an itinerary. An organizer may expect both tickets to be sent.",

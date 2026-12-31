@@ -191,39 +191,82 @@ test("combine directions, compare a flow and request variants without clearing c
   expect(entries.find((e) => e.itemId === payment.id)?.choices).toEqual(["03"]);
 });
 
-test("a finding and its linked fix require independent decisions", async ({ review, visit }) => {
-  await review.publish([
-    {
-      ...cart,
-      kind: "finding",
-      finding: {
-        severity: "high",
-        heuristic: "Visibility",
-        evidence: "The button omits the total.",
-        recommendation: "Show the amount.",
-        verify: "Add two teas and compare the total.",
-      },
-    },
-    { ...payment, kind: "change", sourceId: cart.id, variants: [payment.variants[1]] },
-  ]);
-  const page = await visit(review);
+const issue = {
+  ...cart,
+  kind: "finding" as const,
+  variants: [cart.variants[0]],
+  finding: {
+    severity: "high" as const,
+    heuristic: "Visibility",
+    evidence: "The button omits the total.",
+    recommendation: "Show the amount.",
+    verify: "Add two teas and compare the total.",
+    focus: { x: 0.05, y: 0.87, width: 0.9, height: 0.08 },
+  },
+};
+const fix = { ...payment, kind: "change" as const, sourceId: cart.id };
+
+test("a finding and linked fix have one queue row and one decision on the change", async ({
+  review,
+  visit,
+}) => {
+  await review.publish([issue, fix]);
+  const page = await visit(review, undefined, { viewport: { width: 1440, height: 900 } });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(cart.title);
+  await expect(page.locator(".finding-summary")).toContainText(issue.finding.evidence);
+  await expect(page.locator(".finding-summary")).toContainText(issue.finding.recommendation);
+  await expect(page.locator(".finding-focus")).toHaveCount(1);
+  await expect(page.locator(".finding-focus")).toBeInViewport();
   await page.getByRole("button", { name: /high · Evidence/ }).click();
-  await expect(page.getByRole("dialog")).toContainText("Add two teas and compare the total.");
+  await expect(page.getByRole("dialog")).toContainText(issue.finding.verify);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await saved(page);
-  await page.getByRole("main").getByRole("button", { name: payment.title }).click();
-  await expect(page.getByRole("button", { name: /Open image/ })).toHaveCount(1);
-  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.getByRole("button", { name: "Reject fix", exact: true }).click();
   await note(page).fill("The total is still too small");
   await saved(page);
-  await send(page, 2);
+  await send(page, 1);
   const entries = (await review.read()).submissions[0].entries;
-  expect(entries.find((e) => e.itemId === cart.id)?.decision).toBe("approve");
-  expect(entries.find((e) => e.itemId === payment.id)?.decision).toBe("discard");
-  await queue(page).getByRole("button", { name: "Done 2", exact: true }).click();
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({
+    itemId: payment.id,
+    decision: "discard",
+    note: "The total is still too small",
+  });
+  await queue(page).getByRole("button", { name: "Done 1", exact: true }).click();
   await select(page, cart.title);
-  await expect(page.getByRole("button", { name: "Approved", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Fix rejected", exact: true })).toBeVisible();
+});
+
+test("on a phone the problem stays visible and a later fix preserves the submitted triage", async ({
+  review,
+  visit,
+}) => {
+  await review.publish(issue);
+  const page = await visit(review, undefined, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    colorScheme: "dark",
+  });
+  await expect(page.locator(".finding-summary")).toBeInViewport();
+  await expect(page.locator(".finding-focus")).toBeInViewport();
+  await page.getByRole("button", { name: "Address issue", exact: true }).click();
+  await saved(page);
+  await send(page, 1);
+  await review.publish(fix);
+  const approve = page.getByRole("button", { name: "Approve fix", exact: true });
+  await expect(approve).toBeInViewport();
+  await expect(page.locator(".finding-summary")).toContainText(issue.finding.evidence);
+  await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toHaveCount(0);
+  await approve.click();
+  await saved(page);
+  await send(page, 1);
+  const submissions = (await review.read()).submissions;
+  expect(submissions.map((s) => s.entries.map((e) => [e.itemId, e.decision]))).toEqual([
+    [[cart.id, "approve"]],
+    [[payment.id, "approve"]],
+  ]);
+  await page.getByRole("button", { name: "Review queue" }).click();
+  await expect(queue(page).getByRole("button", { name: "Done 1", exact: true })).toBeVisible();
 });
 
 test("viewing a suggestion and its frames leaves the draft unchanged until Choose", async ({

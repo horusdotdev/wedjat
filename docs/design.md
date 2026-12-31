@@ -71,7 +71,7 @@ Store [inline comments](agents/operations.md#read-inline-comments) alongside the
 5. Agents read submitted entries by cursor and acknowledge separately. Retry delivery until acknowledged. Consumers deduplicate work by submission or request ID. A recipient cannot see another author's private drafts.
 6. On update, preserve current evidence and show a revision notice. Reopen only affected scopes. A submission made against older evidence remains attached to it. An unchanged prior note is historical context. Include its origin and explicit field changes so agents can distinguish a new note, an edit and a removal. Approval stays approval regardless of notes.
 
-Choosing a concept does not approve implementation. Approval of a finding selects the proposed work. A follow-up change links back to the finding and requires its own human decision. Deferral is scoped and reversible. A suggested choice records rationale, coverage and dissent separately from human answers. Bulk application requires an explicit scope and count and must recheck that targets are still unanswered.
+Choosing a concept does not approve implementation. A standalone finding asks whether to address the issue. A linked change brings the original evidence and comparison into one queue entry. The decision targets the proposed fix. Earlier triage remains in history. Deferral is scoped and reversible. A suggested choice records rationale, coverage and dissent separately from human answers. Bulk application requires an explicit scope and count and must recheck that targets are still unanswered.
 
 ### Reviewer route and trust
 

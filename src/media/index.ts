@@ -11,6 +11,8 @@ export interface CommentControls {
 
 export interface MediaStripProps {
   item: Item;
+  /** Original finding, if visible to the reviewer, for a linked change's Before image. */
+  sourceFinding?: Item;
   choices: string[];
   onChoose?: (variantId: string) => void;
   assetUrl: (assetId: string) => string;

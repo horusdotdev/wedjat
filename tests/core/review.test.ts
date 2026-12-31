@@ -60,6 +60,46 @@ function error(fn: () => unknown, status: number) {
   throw new Error("Expected failure");
 }
 
+test("finding highlights stay bound to the first screenshot and inside its bounds", () => {
+  const image = owner.putAsset(agent, new Uint8Array([1]), "image/png");
+  const focus = { x: 0, y: 0.75, width: 1, height: 0.25 };
+  const finding = {
+    severity: "medium" as const,
+    heuristic: "H2",
+    evidence: "The label obscures the destination.",
+    recommendation: "Name the destination.",
+    verify: "Check the last line.",
+    focus,
+  };
+  const item: PublishItem = {
+    ...proposal("label"),
+    kind: "finding",
+    finding,
+    variants: [{ ...option("original"), artifacts: [image] }],
+  };
+  for (const invalid of [{ x: -0.1 }, { y: 0.8 }, { width: 0 }, { height: 0 }, { width: 2 }]) {
+    error(
+      () => publish({ ...item, finding: { ...finding, focus: { ...focus, ...invalid } } }),
+      400,
+    );
+  }
+  error(() => publish({ ...item, kind: "proposal" }), 400);
+  error(() => publish({ ...item, variants: [] }), 400);
+  error(() => publish({ ...item, variants: [option("html"), ...item.variants] }), 400);
+  publish(item);
+  expect(snapshot().items[0].finding?.focus).toEqual(focus);
+  const other = owner.putAsset(agent, new Uint8Array([2]), "image/png");
+  const update = {
+    ...proposal("label"),
+    kind: item.kind,
+    parent: 1,
+    variants: [{ ...option("original"), artifacts: [other] }],
+  };
+  error(() => publish(update), 400);
+  publish({ ...update, finding: { ...finding, focus: undefined } });
+  expect(snapshot().items[0].finding?.focus).toBeUndefined();
+});
+
 describe("review overview", () => {
   function overview(): PublishItem {
     const still = owner.putAsset(agent, new Uint8Array([1]), "image/png");

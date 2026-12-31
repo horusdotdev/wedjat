@@ -56,6 +56,54 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("https://review.test/");
 });
+test("a finding highlights the fitted screenshot through zoom, comments and rotation", async ({
+  page,
+}) => {
+  await page.goto("https://review.test/?finding");
+  const focus = page.locator(".finding-focus");
+  const layer = page.locator(".comment-layer");
+  await expect(focus).toBeInViewport();
+  await expect(focus).toHaveCSS("pointer-events", "none");
+  await page.keyboard.press("=");
+  const image = (await layer.boundingBox())!;
+  const region = (await focus.boundingBox())!;
+  expect(region.x).toBeCloseTo(image.x + image.width * 0.1, 0);
+  expect(region.y).toBeCloseTo(image.y + image.height * 0.4, 0);
+  expect(region.width).toBeCloseTo(image.width * 0.6, 0);
+  expect(region.height).toBeCloseTo(image.height * 0.2, 0);
+  await page.keyboard.press("c");
+  await page.mouse.click(region.x + region.width / 2, region.y + region.height / 2);
+  const field = page.getByRole("textbox", { name: "Comment", exact: true });
+  await expect(field).toBeFocused();
+  await field.press("Escape");
+  await page.getByRole("button", { name: "Expand Alpine" }).click();
+  await page.getByRole("button", { name: "Rotate clockwise" }).click();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(page.getByRole("button", { name: "Fit to window" })).toHaveText("150%");
+  const rotated = (await page.locator(".media-surface img").boundingBox())!;
+  const box = (await focus.boundingBox())!;
+  expect(box.x).toBeCloseTo(rotated.x + rotated.width * 0.4, 0);
+  expect(box.y).toBeCloseTo(rotated.y + rotated.height * 0.1, 0);
+  expect(box.width).toBeCloseTo(rotated.width * 0.2, 0);
+  expect(box.height).toBeCloseTo(rotated.height * 0.6, 0);
+  await page.getByRole("button", { name: "Next frame · Alpine" }).click();
+  await expect(focus).toHaveCount(0);
+});
+
+test("a read-only comparison highlights only a matching Before image", async ({ page }) => {
+  await page.goto("https://review.test/?change");
+  const focus = page.locator(".finding-focus");
+  await expect(focus).toHaveCount(1);
+  await expect(
+    page.getByRole("group", { name: "Before · Alpine" }).locator(".finding-focus"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Open image · Before · Alpine" }).click();
+  await expect(page.getByRole("dialog").locator(".finding-focus")).toBeInViewport();
+  await page.goto("https://review.test/?replacement");
+  await expect(page.getByRole("button", { name: "Open image · Before · Alpine" })).toBeVisible();
+  await expect(focus).toHaveCount(0);
+});
+
 test("opens the third alternative, navigates the full strip and restores position", async ({
   page,
 }) => {

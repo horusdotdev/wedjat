@@ -40,16 +40,16 @@ To check the workflow without writing to the original skills, run `python3 examp
 
 ## product-concepts
 
-> For a Wedjat review, follow `docs/agents/setup.md` in the trusted `wedjat` checkout, then read `"$WEDJAT" docs product-concepts` and `"$WEDJAT" docs operations`. Publish a live walkthrough for each interactive overview direction. Each waits for the reviewer to press **Play**. Follow the private handoff guide.
+> For a Wedjat review, follow the [standalone setup guide](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md), then read `"$WEDJAT" docs product-concepts` and `"$WEDJAT" docs operations`. Publish a live walkthrough for each interactive overview direction. Each waits for the reviewer to press **Play**. Follow the private handoff guide.
 
 ## usability-review
 
-> For a Wedjat audit, follow `docs/agents/setup.md` in the trusted `wedjat` checkout, then read `"$WEDJAT" docs usability-review` and `"$WEDJAT" docs operations`. Use the live review for triage and linked fixes.
+> For a Wedjat audit, follow the [standalone setup guide](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md), then read `"$WEDJAT" docs usability-review` and `"$WEDJAT" docs operations`. Use the live review for triage and linked fixes.
 
 ## first-use-testing
 
-> For Wedjat evidence, the coordinator follows `docs/agents/setup.md` in the trusted `wedjat` checkout, then reads `"$WEDJAT" docs first-use-testing` and `"$WEDJAT" docs operations`. Keep participant links separate from reviewer invitations.
+> For Wedjat evidence, the coordinator follows the [standalone setup guide](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md), then reads `"$WEDJAT" docs first-use-testing` and `"$WEDJAT" docs operations`. Keep participant links separate from reviewer invitations.
 
 ## project-personas
 
-> For scenario comparisons, follow `docs/agents/setup.md` in the trusted `wedjat` checkout, then read `"$WEDJAT" docs project-personas` and `"$WEDJAT" docs operations`.
+> For scenario comparisons, follow the [standalone setup guide](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md), then read `"$WEDJAT" docs project-personas` and `"$WEDJAT" docs operations`.

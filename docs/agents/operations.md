@@ -1,6 +1,6 @@
 # Operate a Wedjat review
 
-Use the verified runner from the [Wedjat checkout](https://github.com/horusdotdev/wedjat). For a clean environment, start with `docs/agents/setup.md` or `"$WEDJAT" docs setup`. In a new shell, export `WEDJAT_SOURCE_DIR` as the checkout’s absolute path and run `WEDJAT="$(sh "$WEDJAT_SOURCE_DIR/scripts/setup.sh")" || exit 1`. Keep the working directory where evidence paths resolve. Use `"$WEDJAT" types` for exact declarations and `"$WEDJAT" docs` for the domain topics.
+Use a verified executable. Follow [agent setup](https://github.com/horusdotdev/wedjat/blob/main/docs/agents/setup.md) if needed. Set `WEDJAT` to the installed path, normally `$HOME/.local/bin/wedjat`. Keep the working directory where evidence paths resolve. Use `"$WEDJAT" types` for exact declarations and `"$WEDJAT" docs` for the domain topics. All commands below ship in the binary.
 
 ## Create and publish
 
@@ -52,7 +52,7 @@ Export the review ID, then capture the returned invitation privately. For a revi
 
 ```sh
 REVIEWER_AUTHOR=design-reader REVIEWER_ACCESS=feedback REVIEWER_ORIGIN=local \
-  "$WEDJAT" run "$WEDJAT_SOURCE_DIR/skills/wedjat/scripts/reviewer-link.js"
+  "$WEDJAT" link
 ```
 
 Decode the returned JSON string once. Lead the private reply with a tappable Markdown link labeled **Open live review**. Include the complete `#invite=…` fragment. Keep the owner running. Files and shortcuts cannot open a live session. If no private route is available, state the limitation. Avoid public and LAN exposure. If the host cannot resume the coordinator, check submitted feedback on the next turn.
@@ -72,7 +72,7 @@ If using T3 Code, run the link helper from the coordinating thread on the review
 T3 currently has no silent wake. When background completion is unavailable, leave `WEDJAT_WATCH_MODE` unset. The link helper uses the inherited `T3CODE_THREAD_ID` and `T3CODE_CLI_PATH` to start a 24-hour watcher for feedback and decision links. View-only links skip it. Verify status before handoff.
 
 ```sh
-WEDJAT_WATCH_ACTION=status "$WEDJAT" run "$WEDJAT_SOURCE_DIR/skills/wedjat/scripts/watch-feedback.js"
+WEDJAT_WATCH_ACTION=status "$WEDJAT" notify
 ```
 
 Expect `active: true` and `expiresAt` in Unix milliseconds. If inactive, run the same command with `WEDJAT_WATCH_ACTION=start` in the original thread and recheck. Start explicitly after expiry, an owner restart or a custom invitation. Starting twice reuses the active watcher. To set the lifetime, export `WEDJAT_WATCH_MS` on first start (1000 to 604800000). Use `stop` to end notifications and release the thread binding when finished or transferring the review.

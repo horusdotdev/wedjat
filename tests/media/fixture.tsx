@@ -25,6 +25,38 @@ const item: Item = {
     { id: "5", title: "South", artifacts: [], status: "failed" },
   ],
 };
+let sourceFinding: Item | undefined;
+if (["?finding", "?change", "?replacement"].includes(location.search)) {
+  delete item.suggestion;
+  const finding: Item = {
+    ...item,
+    id: "original",
+    kind: "finding",
+    finding: {
+      severity: "medium",
+      heuristic: "H2",
+      evidence: "Destination is unclear.",
+      recommendation: "Use a city name.",
+      verify: "Check the destination.",
+      focus: { x: 0.1, y: 0.4, width: 0.6, height: 0.2 },
+    },
+    variants: [item.variants[0]],
+  };
+  if (location.search === "?finding") Object.assign(item, finding);
+  else {
+    sourceFinding = finding;
+    item.kind = "change";
+    item.sourceId = finding.id;
+    item.variants = [
+      {
+        ...item.variants[0],
+        role: "before",
+        artifacts: [location.search === "?replacement" ? { ...image, id: "second" } : image],
+      },
+      { ...item.variants[2], role: "after" },
+    ];
+  }
+}
 if (location.search === "?many") {
   item.variants = Array.from({ length: 128 }, (_, i) => ({
     id: String(i + 1),
@@ -64,7 +96,7 @@ const session = new Review(
 function Shell() {
   const { comments, popover, editTag } = useComments(
     session,
-    location.search === "?comments" ? item : undefined,
+    location.search === "?comments" || location.search === "?finding" ? item : undefined,
     useRef(null),
     false,
     () => {},
@@ -76,6 +108,7 @@ function Shell() {
     <>
       <MediaStrip
         item={item}
+        sourceFinding={sourceFinding}
         comments={comments}
         choices={choices}
         onChoose={(id) => setChoices([id])}

@@ -24,6 +24,22 @@ import { position, shortNames, VariantPicker } from "./VariantPicker";
 import { useWalkthroughs } from "./Walkthroughs";
 import "./media.css";
 
+// Never project a finding onto a replacement screenshot or an After variant,
+// even if a comparison happens to reuse the same file on both sides.
+function findingFocus({ item, sourceFinding }: MediaStripProps, index: number, page: number) {
+  if (page !== 0) return;
+  if (item.kind === "finding" && index === 0) return item.finding?.focus;
+  const variant = item.variants[index];
+  if (
+    item.kind === "change" &&
+    variant.role === "before" &&
+    sourceFinding?.kind === "finding" &&
+    sourceFinding.id === item.sourceId &&
+    sourceFinding.variants[0]?.artifacts[0]?.id === variant.artifacts[0]?.id
+  )
+    return sourceFinding.finding?.focus;
+}
+
 export default function MediaStrip(props: MediaStripProps) {
   const { item } = props;
   if (!item.variants.length)
@@ -472,6 +488,7 @@ function Comparison(props: MediaStripProps) {
                       key={asset.id}
                       ref={i === index ? inline.preview : undefined}
                       comments={editable}
+                      focus={size && findingFocus(props, i, page)}
                       variantId={variant.id}
                       assetId={asset.id}
                       {...settings}
@@ -480,7 +497,7 @@ function Comparison(props: MediaStripProps) {
                       tool={tool}
                       onFinish={inline.finish}
                       onMiss={html ? inline.miss : undefined}
-                      viewer={viewing && live ? viewer.ink : undefined}
+                      viewer={viewing ? viewer.ink : undefined}
                       onScale={i === index ? inline.setZoom : undefined}
                     >
                       <div

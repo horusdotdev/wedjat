@@ -23,7 +23,15 @@ import {
 } from "lucide-react";
 import type { Draft, Item } from "../contracts";
 import { ReedTile } from "./Reed";
-import { context, describe, dimensions, itemKey, viewport, type Review } from "./review";
+import {
+  context,
+  decisionLabels,
+  describe,
+  dimensions,
+  itemKey,
+  viewport,
+  type Review,
+} from "./review";
 import { Press } from "./controls";
 import "./queue.css";
 
@@ -44,20 +52,37 @@ const labels = {
   progress: "Progress",
 };
 export type Filters = Partial<Record<(typeof keys)[number] | "query", string>>;
-const isScreen = (item: Item) => item.kind !== "overview";
+const isScreen = (session: Review, item: Item) =>
+  item.kind !== "overview" && session.screenTarget(item) === item;
+const screens = (session: Review) =>
+  session.snapshot.items.filter((item) => isScreen(session, item));
 
-function value(item: Item, key: (typeof scopeKeys)[number]) {
+function value(session: Review, item: Item, key: (typeof scopeKeys)[number]) {
   if (key === "viewport") return viewport(item.scope);
   if (key === "revision") return "r" + item.revision;
   if (key === "section") return item.section;
-  if (key === "severity") return item.finding?.severity;
+  if (key === "severity") return (session.sourceFinding(item) ?? item).finding?.severity;
   return item.scope[key];
 }
 // Bulk actions must leave partially answered items alone, even in To review.
 export const isOpen = (session: Review, item: Item) =>
   !describe(session.reply(item)) && !session.requested(item);
-function matches(item: Item, query: string) {
-  return [item.id, item.title, item.section, item.question, context(item)]
+function matches(session: Review, item: Item, query: string) {
+  const source = session.sourceFinding(item);
+  const finding = (source ?? item).finding;
+  return [
+    item.id,
+    item.title,
+    item.section,
+    item.question,
+    context(item),
+    source?.id,
+    source?.title,
+    source?.section,
+    source?.question,
+    finding?.evidence,
+    finding?.recommendation,
+  ]
     .join(" ")
     .toLowerCase()
     .includes(query);
@@ -107,7 +132,7 @@ export function reviewQueue(session: Review, items: Item[]) {
     }
   }
   for (const item of items) {
-    if (!isScreen(item)) continue;
+    if (!isScreen(session, item)) continue;
     const state = delivery(session, item);
     states.set(item, state);
     const tab = queueTab(session, item, state);
@@ -143,9 +168,10 @@ export function filtered(session: Review, filters: Filters): Item[] {
   const query = filters.query?.trim().toLowerCase();
   return session.snapshot.items.filter((item) => {
     // The introduction stays available outside the filtered screen queue.
-    if (!isScreen(item)) return false;
-    if (query && !matches(item, query)) return false;
-    if (scopeKeys.some((key) => filters[key] && filters[key] !== value(item, key))) return false;
+    if (!isScreen(session, item)) return false;
+    if (query && !matches(session, item, query)) return false;
+    if (scopeKeys.some((key) => filters[key] && filters[key] !== value(session, item, key)))
+      return false;
     const reply = session.reply(item);
     switch (filters.progress) {
       case "Open":
@@ -178,7 +204,7 @@ export function FilterForm({
   canEdit: boolean;
   canDecide: boolean;
 }) {
-  const all = session.snapshot.items.filter(isScreen),
+  const all = screens(session),
     items = filtered(session, filters);
   const open = items.filter((i) => isOpen(session, i) && session.canEdit(i));
   const suggested = open.filter((i) => i.kind === "concept" && i.suggestion?.choices.length).length;
@@ -198,12 +224,12 @@ export function FilterForm({
         const values =
           key === "progress"
             ? ["Open", "Reviewed", "Deferred", "Approved", "Unsent"]
-            : [...new Set(all.map((i) => value(i, key)).filter(Boolean))].sort();
+            : [...new Set(all.map((i) => value(session, i, key)).filter(Boolean))].sort();
         if (
           !values.length ||
           (values.length === 1 &&
             !filters[key] &&
-            all.every((i) => key !== "progress" && value(i, key)))
+            all.every((i) => key !== "progress" && value(session, i, key)))
         )
           return null;
         return (
@@ -279,13 +305,20 @@ function rowStatus(session: Review, item: Item, state: Delivery, revisedApproval
   if (failed(state)) return state;
   const reply = session.reply(item);
   if (reply.decision === "defer") return "Saved for later";
+  const source = session.sourceFinding(item);
+  if (source && (reply.decision === "approve" || reply.decision === "discard")) {
+    const text = decisionLabels(item, true);
+    return reply.decision === "approve" ? text.approved : text.discarded;
+  }
   if (reply.decision) return describe(reply, item);
   if (reply.request) return "Variants requested";
   if (session.requested(item)) return "Request sent";
   if (revisedApproval) return "Revised after approval";
   if (describe(reply)) return state === "Draft" ? "Draft note" : "Note added";
   if (item.revision > 1) return "Revised";
-  return item.finding?.severity || "New";
+  return source
+    ? [source.finding?.severity, "Proposed fix"].filter(Boolean).join(" · ")
+    : item.finding?.severity || "New";
 }
 
 const tabIcons = { todo: Inbox, later: Clock3, done: CheckCheck };
@@ -315,7 +348,7 @@ export function Queue({
   toggle: () => void;
   go: (item: Item) => void;
 }) {
-  const all = session.snapshot.items.filter(isScreen);
+  const all = screens(session);
   const intro = session.snapshot.items.find((i) => i.kind === "overview");
   const size = groups.states.size;
   const rows = groups[tab];
@@ -323,7 +356,7 @@ export function Queue({
   const [searching, setSearching] = useState(all.length > 20);
   const input = useRef<HTMLInputElement>(null);
   const query = search.trim().toLowerCase();
-  const visible = query ? rows.filter((item) => matches(item, query)) : rows;
+  const visible = query ? rows.filter((item) => matches(session, item, query)) : rows;
   const list = useQueuePosition(
     current,
     rows.findIndex((item) => item.id === current?.id),
@@ -343,8 +376,9 @@ export function Queue({
   let sent = 0,
     drafts = 0;
   for (const [item, state] of groups.states) {
-    if (seen.has(item.title)) duplicates.add(item.title);
-    seen.add(item.title);
+    const title = session.screenTitle(item);
+    if (seen.has(title)) duplicates.add(title);
+    seen.add(title);
     if (state === "Sent") sent++;
     if (state === "Draft") drafts++;
   }
@@ -359,14 +393,16 @@ export function Queue({
   const renderRow = (item: Item, next = false) => {
     const state = groups.states.get(item)!;
     const status = rowStatus(session, item, state, groups.reopened.has(item));
+    const title = session.screenTitle(item);
     return (
       <QueueItem
         key={item.id}
         item={item}
+        title={title}
         go={select}
         active={item.id === current?.id}
         next={next}
-        duplicate={duplicates.has(item.title)}
+        duplicate={duplicates.has(title)}
         status={status}
         state={state}
       />
@@ -540,6 +576,7 @@ export function Queue({
 
 const QueueItem = memo(function QueueItem({
   item,
+  title,
   go,
   active,
   next,
@@ -548,6 +585,7 @@ const QueueItem = memo(function QueueItem({
   state,
 }: {
   item: Item;
+  title: string;
   go: (item: Item) => void;
   active: boolean;
   next: boolean;
@@ -565,19 +603,19 @@ const QueueItem = memo(function QueueItem({
     <button
       className="queue-item queue-screen"
       aria-current={active ? "page" : undefined}
-      aria-label={[item.title, contextLine, status === "New" ? "" : status, deliveryLabel]
+      aria-label={[title, contextLine, status === "New" ? "" : status, deliveryLabel]
         .filter(Boolean)
         .join(" ")}
       aria-description={item.section}
       data-next={next || undefined}
       onClick={() => go(item)}
-      title={item.title + " · " + subtitle}
+      title={title + " · " + subtitle}
     >
       <span className="queue-tile">
         <Icon />
       </span>
       <span className="queue-copy">
-        <strong>{item.title}</strong>
+        <strong>{title}</strong>
         <small className={alert ? "error" : undefined}>{subtitle}</small>
       </span>
       {alert ? <CircleAlert className="queue-alert" /> : next ? <ArrowRight /> : <ChevronRight />}
