@@ -1,6 +1,6 @@
 // Trusted code in the opaque frame. Worker messages can be arbitrary structured
 // clones. Never parse markup, evaluate scripts, or forward messages to the host.
-self.renderPreview = function (source, html, quiet) {
+self.renderPreview = function (source, html, quiet, walkthrough, replay) {
   const tags = new Set(
     (
       "html head body style main section article aside header footer nav div span a button " +
@@ -131,10 +131,122 @@ self.renderPreview = function (source, html, quiet) {
       node.selectedIndex = item.selectedIndex;
     return node;
   }
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let activating = false;
+  // Only the trusted frame can drive the published directions. The worker
+  // receives ordinary events, never the selectors or a playback API.
+  function play(steps) {
+    let ready = false;
+    let visible = false;
+    let index = 0;
+    let retries = 0;
+    let timer;
+    let deadline;
+    let ring;
+    let remaining = (steps[0].delayMs ?? 1500) - 300;
+    function stop() {
+      clearTimeout(timer);
+      ring?.cancel();
+      index = steps.length;
+    }
+    function sync() {
+      if (index >= steps.length || !ready) return;
+      if (reduced.matches && !replay) return stop();
+      if (!visible || document.hidden) {
+        if (timer !== undefined) remaining = Math.max(0, deadline - performance.now());
+        clearTimeout(timer);
+        timer = undefined;
+        ring?.pause();
+      } else if (timer === undefined) {
+        ring?.play();
+        deadline = performance.now() + remaining;
+        timer = setTimeout(advance, remaining);
+      }
+    }
+    function target(selector) {
+      const matches = document.querySelectorAll(selector);
+      if (matches.length !== 1) return;
+      const node = matches[0];
+      if (
+        !(node instanceof HTMLElement) ||
+        node.closest(':disabled,[aria-disabled="true"],[inert],[hidden]')
+      )
+        return;
+      for (let element = node; element; element = element.parentElement) {
+        const style = getComputedStyle(element);
+        if (style.opacity === "0" || style.visibility !== "visible") return;
+      }
+      const { x, y, width, height } = node.getBoundingClientRect();
+      if (
+        width &&
+        height &&
+        node.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      )
+        return node;
+    }
+    function advance() {
+      timer = undefined;
+      try {
+        // Resolve again just before the click. A reactive prototype may
+        // redraw the control during the highlight or remove it entirely.
+        const node = target(steps[index].target);
+        if (!node) {
+          ring?.cancel();
+          ring = undefined;
+          if (++retries > 6) return stop();
+          remaining = 100;
+        } else if (!ring) {
+          const highlight = "0 0 0 3px white, 0 0 0 7px #6844ed";
+          ring = node.animate(
+            {
+              boxShadow: reduced.matches ? [highlight, highlight] : ["none", highlight, highlight],
+            },
+            { duration: 300, fill: "forwards" },
+          );
+          remaining = 300;
+        } else {
+          ring.cancel();
+          ring = undefined;
+          // A checkbox click also fires a synchronous trusted input event.
+          // Only a real interaction outside this call should take over.
+          activating = true;
+          try {
+            node.click();
+          } finally {
+            activating = false;
+          }
+          if (++index >= steps.length) return;
+          retries = 0;
+          remaining = (steps[index].delayMs ?? 1500) - 300;
+        }
+        sync();
+      } catch {
+        // An invalid selector must not disable normal manual interaction.
+        stop();
+      }
+    }
+    document.addEventListener("visibilitychange", sync);
+    reduced.addEventListener("change", sync);
+    return {
+      stop,
+      show(value) {
+        visible = value;
+        sync();
+      },
+      painted() {
+        if (!ready) {
+          ready = true;
+          sync();
+        }
+      },
+    };
+  }
+  const playback = walkthrough?.length ? play(walkthrough) : null;
   const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
   const worker = new Worker(url);
   const timeout = setTimeout(fail, 8000);
   function fail() {
+    playback?.stop();
     clearTimeout(timeout);
     worker.terminate();
     URL.revokeObjectURL(url);
@@ -171,6 +283,7 @@ self.renderPreview = function (source, html, quiet) {
       nodes.clear();
       ids.set(document.documentElement, data.id);
       if (!patch(document, document.documentElement, data, 0)) fail();
+      else playback?.painted();
     } catch {
       fail();
     }
@@ -198,7 +311,19 @@ self.renderPreview = function (source, html, quiet) {
     document.addEventListener(
       type,
       (event) => {
-        if (type === "submit") event.preventDefault();
+        if (type === "submit") {
+          event.preventDefault();
+          if (activating) return;
+        }
+        if (
+          playback &&
+          !activating &&
+          event.isTrusted &&
+          ["pointerdown", "click", "keydown", "focus", "input"].includes(type)
+        )
+          playback.stop();
+        if (activating && type === "click" && event.target.closest("button")?.form)
+          event.preventDefault();
         const target = event.target;
         const fields = {};
         for (const key of [
@@ -234,7 +359,6 @@ self.renderPreview = function (source, html, quiet) {
       true,
     );
   }
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const dark = matchMedia("(prefers-color-scheme: dark)");
   let options;
   function configure() {
@@ -251,6 +375,9 @@ self.renderPreview = function (source, html, quiet) {
   }
   addEventListener("message", ({ source, data }) => {
     if (source !== parent || data?.type !== "wedjat") return;
+    if (options && (options.screen !== data.screen || options.theme !== data.theme))
+      playback?.stop();
+    playback?.show(data.visible);
     options = {
       type: "wedjat",
       screen: typeof data.screen === "string" ? data.screen : undefined,

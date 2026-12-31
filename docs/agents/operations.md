@@ -20,6 +20,7 @@ JS
 ```
 
 - Adapt the title, item, scope and local paths. Publish one item or an array. Give each independently answerable screen and scope a stable ID. A variant can use local file paths, a static export directory with `index.html`, or existing asset references.
+- For an interactive overview, read `"$WEDJAT" docs product-concepts`. Each HTML direction needs its own `walkthrough` steps that demonstrate a task through real controls. Verify automatic playback, manual takeover and **Replay** on the actual review. Omit steps from stills and all detail variants.
 - Save the ID privately. Export `REVIEW_ID` in the shell for subsequent commands. Reuse one review for related decisions across rounds. Open it with `const review = await wedjat.open(process.env.REVIEW_ID)`. Check `await review.inspect()` before updating. Never select by title or port.
 - Publish only sanitized material. Keep private source details, raw trials and unsent feedback off the reviewer route. Mark fictional data and unverified assumptions. For distributed work run `"$WEDJAT" docs producers`.
 

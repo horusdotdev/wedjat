@@ -251,6 +251,7 @@
   justify-content: space-between;
 }
 .overview-track h2 {
+  margin-right: auto;
   font-size: 20px;
   line-height: 1.15;
 }

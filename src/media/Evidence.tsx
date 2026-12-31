@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { CircleAlert, Clock3, RefreshCw } from "lucide-react";
-import type { Asset, Variant } from "../contracts";
+import type { Asset, Variant, WalkthroughStep } from "../contracts";
 import type { Size } from "./layout";
 import { currentScreen, readOptions, type PrototypeSettings } from "./PreviewControls";
 
@@ -26,7 +26,13 @@ export function Placeholder({ variant }: { variant: Variant }) {
   );
 }
 
-type PreviewProps = Size & PrototypeSettings & { url: string; title: string };
+type PreviewProps = Size &
+  PrototypeSettings & {
+    url: string;
+    title: string;
+    walkthrough?: WalkthroughStep[];
+    replay?: number;
+  };
 
 interface LoadedPrototype {
   Preview: typeof import("../isolation").InteractivePreview;
@@ -44,6 +50,8 @@ const Prototype = memo(function Prototype({
   register,
   recentScreens,
   theme,
+  walkthrough,
+  replay,
 }: PreviewProps & { id: string }) {
   const [data, setData] = useState<LoadedPrototype>();
   const [failed, setFailed] = useState(false);
@@ -86,6 +94,9 @@ const Prototype = memo(function Prototype({
     );
   return (
     <data.Preview
+      key={replay}
+      walkthrough={walkthrough}
+      replay={!!replay}
       html={data.html}
       width={width}
       height={height}

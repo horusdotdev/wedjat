@@ -75,17 +75,23 @@
         cursor: pointer;
       }
       #open,
+      #preview,
       button[aria-pressed="true"] {
         background: var(--accent);
         color: var(--paper);
         border-color: var(--accent);
       }
       #open,
+      #preview,
       input {
         width: 100%;
         box-sizing: border-box;
       }
-      #back {
+      #preview {
+        margin-top: 16px;
+      }
+      #back,
+      #edit {
         padding: 4px 0;
         color: var(--accent);
         border: none;
@@ -105,7 +111,10 @@
         flex: 1;
       }
       .summary {
-        min-height: 116px;
+        min-height: 98px;
+      }
+      #message {
+        overflow-wrap: anywhere;
       }
       input {
         margin-top: 6px;
@@ -151,16 +160,32 @@
         <p>Includes the boarding code for this seat. Your ticket stays private.</p>
       </div>
       <label>Add a message<input placeholder="See you there!" maxlength="80" /></label>
+      <button id="preview">Preview for Nico</button>
+    </article>
+    <article id="recipient" hidden>
+      <button id="edit">← Edit what to share</button>
+      <h1>What Nico will receive</h1>
+      <section>
+        <strong>Sevilla → Madrid</strong>
+        <p>Friday 12 June · 08:20 – 11:02</p>
+        <p id="contents" class="seats"></p>
+      </section>
+      <p id="message"></p>
     </article>
     <script>
       const start = document.body.dataset.start;
       const journey = document.querySelector("main");
       const sheet = document.querySelector("article");
+      const recipient = document.querySelector("#recipient");
       const action = document.querySelector("#open");
       if (start === "ticket") action.textContent = "Send a ticket";
       const choices = document.querySelectorAll(".options button");
       const summaries = document.querySelectorAll(".summary");
       function choose(id) {
+        document.querySelector("#contents").textContent =
+          id === "ticket"
+            ? "Boarding pass · Coach 4 · Seat 12B"
+            : "Itinerary only · No boarding pass";
         choices.forEach((button, index) => {
           button.setAttribute("aria-pressed", String(button.id === id));
           summaries[index].hidden = button.id !== id;
@@ -178,16 +203,15 @@
         journey.hidden = false;
       });
 
-      // Demonstrate the default once. Any interaction takes precedence.
-      const motion = matchMedia("(prefers-reduced-motion: reduce)");
-      if (!motion.matches) {
-        const timer = setTimeout(showSheet, 1200);
-        const cancel = () => clearTimeout(timer);
-        for (const event of ["pointerdown", "focus", "keydown", "click"]) {
-          action.addEventListener(event, cancel);
-        }
-        motion.addEventListener("change", cancel);
-      }
+      document.querySelector("#preview").addEventListener("click", () => {
+        document.querySelector("#message").textContent = document.querySelector("input").value;
+        sheet.hidden = true;
+        recipient.hidden = false;
+      });
+      document.querySelector("#edit").addEventListener("click", () => {
+        recipient.hidden = true;
+        sheet.hidden = false;
+      });
     </script>
   </body>
 </html>

@@ -47,7 +47,7 @@ export function usePreviewControls(defaultTheme?: string) {
     setOptionsByAsset((prev) => (prev.has(id) ? prev : new Map(prev).set(id, options)));
   }, []);
 
-  function controls(ids: string[]) {
+  function controls(ids: string[], selectedScreens = recentScreens) {
     const options: Options = { screens: new Map(), themed: false };
     for (const id of ids) {
       const item = optionsByAsset.get(id);
@@ -64,7 +64,7 @@ export function usePreviewControls(defaultTheme?: string) {
           <label className="media-screen">
             <select
               aria-label="Prototype screen"
-              value={currentScreen(options, recentScreens)}
+              value={currentScreen(options, selectedScreens)}
               onChange={(event) => {
                 const value = event.currentTarget.value;
                 setRecentScreens([value, ...recentScreens.filter((id) => id !== value)]);

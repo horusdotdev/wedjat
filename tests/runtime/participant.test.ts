@@ -14,6 +14,7 @@ test("participant links validate the pinned artifact and expire independently", 
   try {
     const coordinator = owner.issue({ author: "owner", roles: ["view", "publish", "coordinate"] });
     const still = owner.putAsset(coordinator, Buffer.from("still"), "image/png");
+    const html = owner.putAsset(coordinator, Buffer.from("<button>Start</button>"), "text/html");
     const movie = owner.putAsset(coordinator, Buffer.from("movie"), "video/mp4");
     const parts = { id: "parts", title: "Parts first", artifacts: [still] };
     owner.execute(coordinator, {
@@ -23,7 +24,16 @@ test("participant links validate the pinned artifact and expire independently", 
           id: "intro",
           kind: "overview",
           title: "Overview",
-          variants: [{ ...parts, description: "Start with a hat." }],
+          variants: [
+            { ...parts, description: "Start with a hat." },
+            {
+              id: "live",
+              title: "Try it",
+              description: "Pick a character.",
+              artifacts: [html],
+              walkthrough: [{ target: "button" }],
+            },
+          ],
         },
         {
           id: "editor",
@@ -41,6 +51,7 @@ test("participant links validate the pinned artifact and expire independently", 
     const trials = mountParticipants(app, owner, coordinator);
     for (const invalid of [
       { itemId: "intro" },
+      { itemId: "intro", variantId: "live" },
       { itemId: "other" },
       { variantId: "loading" },
       { variantId: "motion" },

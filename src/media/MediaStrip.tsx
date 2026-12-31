@@ -7,6 +7,7 @@ import {
   Maximize,
   Minus,
   Plus,
+  RotateCcw,
   RotateCw,
   Sparkles,
   X,
@@ -66,7 +67,11 @@ function Comparison(props: MediaStripProps) {
       (scope.width ? Math.round((scope.width * source.height) / source.width) || 1 : source.height),
   };
   const [frames, setFrames] = useState<number[]>([]);
+  const [replays, setReplays] = useState<{ count: number; screens: string[] }[]>([]);
   const { controls, register, recentScreens, theme } = usePreviewControls(scope.theme);
+  // Replay just this direction from its starting screen. A subsequent
+  // explicit screen choice applies to the whole comparison again.
+  const screensFor = (i: number) => (replays[i]?.screens === recentScreens ? [] : recentScreens);
   const assets = variants.map((variant, i) => variant.artifacts[frames[i] ?? 0]?.id);
   const comparisonControls = controls(assets);
   const { root, track, navigation, index, layout, scrollable, show, storyboard } = useStrip(
@@ -280,7 +285,10 @@ function Comparison(props: MediaStripProps) {
         )}
         {/* The walkthrough opens directly on the product. State and theme
             shortcuts remain available in the expanded viewer. */}
-        {!overview && (expanded || scrollable ? controls([assets[index]]) : comparisonControls)}
+        {!overview &&
+          (expanded || scrollable
+            ? controls([assets[index]], screensFor(index))
+            : comparisonControls)}
         <div
           ref={track}
           className={overview ? "media-track overview-track" : "media-track"}
@@ -301,6 +309,8 @@ function Comparison(props: MediaStripProps) {
             const name = label(variant);
             const page = frames[i] ?? 0;
             const asset = variant.artifacts[page];
+            const walkthrough =
+              kind === "overview" && asset?.mime === "text/html" ? variant.walkthrough : undefined;
             const pages = variant.artifacts.length;
             const selected = choices.includes(variant.id);
             const suggested = suggestion?.choices.includes(variant.id);
@@ -367,8 +377,10 @@ function Comparison(props: MediaStripProps) {
                         asset={asset}
                         url={assetUrl(asset.id)}
                         {...target}
+                        walkthrough={walkthrough}
+                        replay={replays[i]?.count ?? 0}
                         register={register}
-                        recentScreens={recentScreens}
+                        recentScreens={screensFor(i)}
                         theme={theme}
                         visible={index === i || (!expanded && !scrollable)}
                         title={name + (pages > 1 ? " · Frame " + (page + 1) : "")}
@@ -428,6 +440,22 @@ function Comparison(props: MediaStripProps) {
                     ) : (
                       caption && <strong title={name}>{description}</strong>
                     )}
+                    {walkthrough?.length ? (
+                      <button
+                        type="button"
+                        aria-label={"Replay walkthrough · " + name}
+                        title={"Replay " + name + " from the start"}
+                        onClick={() =>
+                          setReplays((prior) => {
+                            const next = [...prior];
+                            next[i] = { count: (prior[i]?.count ?? 0) + 1, screens: recentScreens };
+                            return next;
+                          })
+                        }
+                      >
+                        <RotateCcw />
+                      </button>
+                    ) : null}
                     {available && (
                       <button
                         type="button"

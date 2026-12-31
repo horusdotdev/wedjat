@@ -74,13 +74,20 @@ JS
 For a self-contained prototype use a dedicated directory containing index.html
 as the artifact. The publisher packages local assets into a single HTML file.
 
-For a walkthrough the coordinator can publish one kind:'overview' item.
-Use question for the introduction. Give each direction a description and
-one ready artifact. Prefer a working HTML prototype. For static concepts
-use a PNG, JPEG, WebP or AVIF still. Let people try the interaction as
-soon as it opens. Any brief demonstration should yield to user input and
-respect reduced motion. The overview opens first and accepts general
-notes only. Publish each product screen as a separate review item.
+The coordinator can publish one kind:'overview' item for general notes.
+Use question for the introduction. Give each direction a description
+and one ready artifact. Each HTML overview variant requires walkthrough
+steps showing a real task from its starting state to a visible outcome:
+  walkthrough: [{target:'#open'}, {target:'#preview', delayMs:2000}]
+Use 1–16 steps. Each CSS selector (up to 200 characters) must match one
+visible, enabled control inside that preview. The wait before each step
+is 500–5000 ms, default 1500 ms. Avoid videos and demonstration timers.
+Verify each direction hands-off on the actual review. Playback runs once
+while visible, pauses when hidden and stops on input or reduced motion.
+Test manual takeover and Replay, which starts fresh.
+Omit steps from PNG, JPEG, WebP or AVIF stills and all detail items.
+Reuse HTML without steps on details. See wedjat docs product-concepts.
+Publish each product screen as a separate review item.
 Reserve Preview for states within that screen, such as a Customize tab.
 
 For a remote producer, send a private offer from r.peers.invite({author,

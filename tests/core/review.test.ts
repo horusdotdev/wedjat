@@ -60,6 +60,7 @@ describe("review overview", () => {
           title: "Looks",
           description: "Try a preset.",
           status: "ready",
+          walkthrough: [{ target: "button", delayMs: 1200 }],
           artifacts: [preview],
         },
       ],
@@ -118,13 +119,83 @@ describe("review overview", () => {
     const intro = overview();
     const [still, preview] = intro.variants;
     publish({ ...intro, variants: [still] });
-    const replacement = { ...still, artifacts: preview.artifacts };
+    const replacement = {
+      ...still,
+      artifacts: preview.artifacts,
+      walkthrough: preview.walkthrough,
+    };
     publish({ ...intro, parent: 1, variants: [replacement] });
     const history = owner.execute(human, { op: "history", itemId: intro.id });
     expect(history[0].variants).toMatchObject([replacement]);
     expect(history[1].variants).toMatchObject([still]);
     const html = owner.asset(human, preview.artifacts[0].id);
     expect(readFileSync(html.path, "utf8")).toBe("<button>Try a preset</button>");
+  });
+
+  test("requires bounded walkthroughs only for interactive overview directions", () => {
+    const intro = overview();
+    const [still, html] = intro.variants;
+    const publishHtml = (walkthrough: Variant["walkthrough"]) =>
+      publish({ ...intro, variants: [still, { ...html, walkthrough }] });
+    expect(() => publishHtml(undefined)).toThrow(/looks.*walkthrough.*target/);
+    error(
+      () => publish({ ...intro, variants: [{ ...still, walkthrough: html.walkthrough }] }),
+      400,
+    );
+    error(() => publish({ ...proposal("editor"), variants: [html] }), 400);
+    for (const invalid of [
+      [],
+      Array.from({ length: 17 }, () => ({ target: "button" })),
+      [{ target: "   " }],
+      [{ target: "x".repeat(201) }],
+      [{ target: "button", delayMs: 499 }],
+      [{ target: "button", delayMs: 500.5 }],
+      [{ target: "button", delayMs: 5001 }],
+      [{ target: "button", script: "custom action" }],
+    ])
+      error(() => publishHtml(invalid), 400);
+    expect(snapshot().items).toHaveLength(0);
+    error(() => owner.asset(human, html.artifacts[0].id), 404);
+    const steps = [
+      { target: " button " },
+      { target: "button", delayMs: 500 },
+      { target: "button", delayMs: 5000 },
+      ...Array.from({ length: 13 }, () => ({ target: "button" })),
+    ];
+    const result = publishHtml(steps);
+    const saved = result.items[0].variants[1].walkthrough!;
+    expect(saved).toHaveLength(16);
+    expect(saved[0]).toEqual({ target: "button", delayMs: 1500 });
+    expect(saved.slice(1, 3)).toEqual(steps.slice(1, 3));
+    const { walkthrough: _steps, ...detail } = html;
+    expect(
+      publish({ ...proposal("editor"), variants: [detail] }).items[0].variants[0].walkthrough,
+    ).toBeUndefined();
+  });
+
+  test("legacy HTML remains readable until explicitly replaced with a guided direction", () => {
+    const intro = overview();
+    const [still, html] = intro.variants;
+    publish(intro);
+    owner.close();
+    const db = new Database(join(directory, "review.sqlite"));
+    db.run(
+      "UPDATE revisions SET body=json_remove(body, '$.variants[1].walkthrough') WHERE item='intro'",
+    );
+    db.close();
+    owner = new Authority(directory);
+    const legacy = snapshot().items[0].variants[1];
+    expect(legacy.walkthrough).toBeUndefined();
+    const update = { ...intro, parent: 1, variants: [{ ...still, description: "A new shape." }] };
+    expect(publish(update).items[0].variants[1]).toEqual(legacy);
+    error(() => publish({ ...intro, parent: 2, variants: [legacy] }), 400);
+    publish({ ...intro, parent: 2, variants: [html] });
+    const history = owner.execute(human, { op: "history", itemId: "intro" });
+    expect(history.map((item) => item.variants[1].walkthrough)).toEqual([
+      html.walkthrough,
+      undefined,
+      undefined,
+    ]);
   });
 
   test("one stable overview per review and one described ready preview per direction", () => {
@@ -138,11 +209,11 @@ describe("review overview", () => {
       { description: undefined },
       { description: "   " },
       { artifacts: [] },
-      { description: undefined, artifacts: [asset] },
+      { description: undefined, artifacts: [asset], walkthrough: [{ target: "button" }] },
       { artifacts: [asset, ...first.artifacts] },
       { artifacts: [asset, asset] },
-      { status: "pending" as const, artifacts: [asset] },
-      { status: "failed" as const, artifacts: [asset] },
+      { status: "pending" as const, artifacts: [asset], walkthrough: [{ target: "button" }] },
+      { status: "failed" as const, artifacts: [asset], walkthrough: [{ target: "button" }] },
       { artifacts: [video] },
       { artifacts: [...first.artifacts, ...first.artifacts] },
       { status: "pending" as const },

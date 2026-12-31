@@ -12,6 +12,8 @@ Wedjat is a place for people to judge visual work and for agents to act on submi
 
 **Overview** — An optional opening item published by the coordinator. It introduces the directions with a working HTML prototype or still and a short explanation for each. Reviewers can send a general note before visiting any screen. The overview takes no decisions, requests or per-variant feedback.
 
+**Walkthrough** — A short sequence of actions required for each interactive overview direction. Wedjat activates the prototype’s own controls once to show the task and its outcome. Reviewers can take over or replay it from the start. Stills and detail screens have no walkthrough steps.
+
 **Preview state** — A view reachable through controls within one product screen, such as Looks or Customize in an editor. The editor and the profile displaying its result are separate items.
 
 **Scope** — The circumstances a decision covers, including state, sheet, theme, locale, target viewport and orientation. The reviewer's own device and appearance preferences are separate.

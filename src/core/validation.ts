@@ -80,10 +80,19 @@ const asset = z.strictObject({
   mime: mimeType,
   size: natural,
 });
+const walkthroughStep = z.strictObject({
+  target: z.string().trim().min(1, "Provide a CSS selector for one control.").max(200),
+  delayMs: z.int().min(500).max(5000).default(1500),
+});
 const variant = z.strictObject({
   id,
   title,
   description: text.trim().min(1).optional(),
+  walkthrough: z
+    .array(walkthroughStep)
+    .min(1, "Add at least one walkthrough step targeting a real control.")
+    .max(16)
+    .optional(),
   artifacts: z.array(asset).max(256),
   role: z.enum(["before", "after", "option"]).optional(),
   status: z.enum(["pending", "ready", "failed"]).optional(),

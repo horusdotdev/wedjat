@@ -27,11 +27,19 @@ export interface Scope {
   sheet?: string;
   scenario?: string;
 }
+export interface WalkthroughStep {
+  /** CSS selector matching exactly one visible, enabled control inside the isolated preview when the step runs. */
+  target: string;
+  /** Wait before this action, including the first. Integer milliseconds from 500 to 5000. Default 1500. */
+  delayMs?: number;
+}
 export interface Variant {
   id: string;
   title: string;
   /** Explain the direction. Each overview variant requires this and exactly one ready HTML prototype or PNG, JPEG, WebP or AVIF still. */
   description?: string;
+  /** Required for each published HTML overview variant only. Supply 1–16 steps showing a task and its outcome. */
+  walkthrough?: WalkthroughStep[];
   artifacts: Asset[];
   role?: "before" | "after" | "option";
   status?: "pending" | "ready" | "failed";

@@ -4,13 +4,19 @@ const directions = [
   {
     id: "trip",
     title: "Share trip",
-    description: "Start with the itinerary for someone meeting you at the station.",
+    description: "The itinerary opens first. Switch to Ticket to share Nico’s seat.",
+    walkthrough: [
+      { target: "#open" },
+      { target: "#ticket", delayMs: 2000 },
+      { target: "#preview" },
+    ],
     artifacts: ["examples/assets/trip.png"],
   },
   {
     id: "ticket",
     title: "Send a ticket",
-    description: "Start with one boarding pass for a companion arriving separately.",
+    description: "Nico’s ticket is already selected. Check what he’ll receive.",
+    walkthrough: [{ target: "#open" }, { target: "#preview", delayMs: 2000 }],
     artifacts: ["examples/assets/ticket.png"],
   },
 ];
@@ -40,17 +46,17 @@ const template = await readFile("examples/assets/walkthrough.html", "utf8");
 const directory = await mkdtemp(join(tmpdir(), "wedjat-sharing-"));
 try {
   const previews = [];
-  for (const { id, title, description } of directions) {
+  for (const { id, title, description, walkthrough } of directions) {
     const path = join(directory, id + ".html");
     await writeFile(path, template.replace('data-start="trip"', 'data-start="' + id + '"'));
-    previews.push({ id, title, description, artifacts: [path] });
+    previews.push({ id, title, description, walkthrough, artifacts: [path] });
   }
   const { items } = await review.publish([
     {
       id: "sharing",
       kind: "overview",
       title: "Two ways to share a journey",
-      question: "One person booked for two. What should sharing make easy?",
+      question: "You booked for two. Which path makes it easier to share Nico’s ticket?",
       scope: { width: 375, height: 500 },
       variants: previews,
     },

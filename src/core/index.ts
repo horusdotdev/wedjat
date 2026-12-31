@@ -300,6 +300,16 @@ export class Authority {
       const old = variants.get(v.id);
       if (!coordinator && old?.producer && old.producer !== actor.author) forbid();
       if (v.producer && v.producer !== actor.author && !coordinator) forbid();
+      // Only supplied variants need new steps. Omitted pre-0.1.5 siblings remain usable.
+      const interactiveOverview = input.kind === "overview" && v.artifacts[0]?.mime === "text/html";
+      if (interactiveOverview && !v.walkthrough)
+        fail(
+          `HTML overview variant "${v.id}" needs a walkthrough. Add 1–16 steps targeting real controls, e.g. walkthrough: [{ target: "#open" }].`,
+        );
+      if (!interactiveOverview && v.walkthrough)
+        fail(
+          "Use walkthrough steps only on HTML overview variants. Omit them from stills and detail items.",
+        );
       if ((!v.status || v.status === "ready") && !v.artifacts.length)
         fail("Ready variants require evidence.");
       for (const asset of v.artifacts) this.evidence.link(actor, input.id, asset);
