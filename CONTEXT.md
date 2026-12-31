@@ -12,7 +12,7 @@ Wedjat is a place for people to judge visual work and for agents to act on submi
 
 **Overview** — An optional opening item published by the coordinator. It introduces the directions with a working HTML prototype or still and a short explanation for each. Reviewers can send a general note before visiting any screen. The overview takes no decisions, requests or per-variant feedback.
 
-**Walkthrough** — A short sequence of actions required for each interactive overview direction. Wedjat activates the prototype’s own controls once to show the task and its outcome. Reviewers can take over or replay it from the start. Stills and detail screens have no walkthrough steps.
+**Walkthrough** — A short sequence of actions required for each interactive overview direction. The reviewer presses **Play** to see taps and gestures on the prototype’s own controls. They can pause, resume, take over or replay. Starting another direction pauses the first. Stills and detail screens have no walkthrough steps.
 
 **Preview state** — A view reachable through controls within one product screen, such as Looks or Customize in an editor. The editor and the profile displaying its result are separate items.
 
@@ -32,7 +32,9 @@ Wedjat is a place for people to judge visual work and for agents to act on submi
 
 **Decision** — A human choice about a specific revision. A note or a suggestion alone grants no approval.
 
-**Draft** — One author's private, editable feedback before submission. It can contain a decision, a note, a deferral or a request for alternatives.
+**Draft** — One author's private, editable feedback before submission. It can contain a decision, a note with inline comments, a deferral or a request for alternatives.
+
+**Inline comment** — A comment attached to a point or area on a screenshot or HTML prototype in a detail item. Its tag appears in the note. Wedjat stores the comment and its location together as an annotation on that revision.
 
 **Submission** — A deliberate delivery of changed feedback. It may cover only part of the review.
 

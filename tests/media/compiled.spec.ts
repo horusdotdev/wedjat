@@ -28,7 +28,8 @@ test("runs a supplied prototype in the compiled review and retains it during a d
     reducedMotion: "reduce",
   });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Show Interactive").tap();
+  await page.getByRole("combobox", { name: "Variant", exact: true }).selectOption("second");
+  await button("Try").tap();
   const control = page.frameLocator("iframe").getByRole("button");
   await expect(page.locator("iframe")).toBeInViewport({ ratio: 0.99 });
   await expect(control).toBeVisible();
@@ -62,4 +63,48 @@ test("runs a supplied prototype in the compiled review and retains it during a d
   await saved(page);
   await page.reload();
   await expect(note(page)).toHaveValue("Keep the shortcut");
+});
+
+test("comment options and keyboard commands focus the editor on the selected frame", async ({
+  review,
+  visit,
+}) => {
+  await review.publish({
+    id: "story",
+    title: "Screens",
+    kind: "proposal",
+    scope: { width: 390, height: 844 },
+    variants: [
+      { id: "flow", title: "Flow", artifacts: ["before.png", "after.png"] },
+      { id: "other", title: "Other", artifacts: ["after.png"] },
+    ],
+  });
+  const page = await visit(review, undefined, {
+    viewport: { width: 360, height: 800 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = page.getByRole("textbox", { name: "Comment", exact: true });
+  await button("Next frame · Flow").tap();
+  await button("Comment").tap();
+  await page.getByRole("button", { name: /Place a pin/ }).tap();
+  await expect(field).toBeFocused();
+  await field.fill("Keep here");
+  await field.press("Enter");
+  await button("Previous frame · Flow").tap();
+  await page.getByRole("combobox", { name: "Variant", exact: true }).selectOption("other");
+  await expect(button("Edit pin 1")).toHaveCount(0);
+  await page.getByRole("button", { name: /Edit annotation 1/ }).click();
+  await expect(field).toHaveValue("Keep here");
+  await expect(page.getByRole("combobox", { name: "Variant", exact: true })).toHaveValue("flow");
+  await expect(button("Next frame · Flow")).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Move pin 1/ })).toBeInViewport();
+  await field.press("Escape");
+  await button("Comment").press("Enter");
+  await page.getByRole("button", { name: /Outline an area/ }).press("Enter");
+  await expect(field).toBeFocused();
+  await field.fill("Make wider");
+  await field.press("Enter");
+  await expect(button("Edit area 2")).toBeInViewport();
 });

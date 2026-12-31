@@ -1,0 +1,223 @@
+.comment-layer {
+  --marker: #6045e9;
+  --unit: calc(1px * var(--comment-unit));
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-x pan-y;
+  pointer-events: auto;
+}
+.comment-layer[data-zoomed="true"] {
+  cursor: grab;
+  touch-action: none;
+}
+.comment-layer[data-zoomed="true"]:active {
+  cursor: grabbing;
+}
+.comment-layer[data-tool]:not([data-tool="browse"]) {
+  cursor: crosshair;
+  touch-action: none;
+  box-shadow: inset 0 0 0 calc(2 * var(--unit)) var(--marker);
+}
+.comment-mark {
+  position: absolute;
+}
+/* Only the badge reopens a saved mark. The outline can cover the entire
+   viewport when zoomed, so gestures inside it must reach the layer. */
+.comment-mark[data-active="false"] {
+  pointer-events: none;
+}
+.comment-mark[data-point="false"] {
+  border-radius: calc(8 * var(--unit));
+  background: rgb(96 69 233 / 7%);
+  box-shadow:
+    0 0 0 var(--unit) white,
+    inset 0 0 0 calc(2 * var(--unit)) var(--marker);
+}
+.comment-layer .comment-mark button {
+  position: absolute;
+  display: block;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  height: auto;
+  border-radius: inherit;
+  touch-action: inherit;
+  background: transparent;
+  overflow: visible;
+}
+.comment-layer .comment-mark button:focus-visible {
+  outline: 3px solid #201744;
+  outline-offset: 2px;
+}
+.comment-target {
+  inset: 0;
+}
+.comment-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 4px;
+  background: var(--marker);
+  color: white;
+  border: 2px solid white;
+  border-radius: 99px;
+  box-shadow: 0 2px 6px #10072d47;
+  font:
+    700 13px/1 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  transform-origin: 0 0;
+  transform: scale(var(--comment-unit)) translate(-50%, -50%);
+}
+.comment-layer :is([data-point="true"], [data-active="false"]) .comment-target {
+  pointer-events: auto;
+  inset: 0 auto auto min(24 * var(--unit), 50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transform-origin: 0 0;
+  transform: scale(var(--comment-unit)) translate(-50%, -50%);
+}
+.comment-target .comment-badge {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.comment-mark[data-active="true"],
+.comment-ghost {
+  z-index: 1;
+  touch-action: none;
+}
+.comment-mark[data-active="true"][data-point="false"],
+.comment-ghost[data-point="false"] {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 calc(2 * var(--unit)) var(--marker),
+    0 0 0 var(--unit) white,
+    0 0 0 140vmax #130f2426;
+}
+.comment-mark[data-active="true"][data-point="false"] .comment-badge,
+.comment-ghost[data-point="false"] .comment-badge {
+  display: none;
+}
+.comment-mark[data-active="true"] .comment-badge,
+.comment-ghost .comment-badge {
+  box-shadow:
+    0 0 0 2px var(--marker),
+    0 0 0 9px #6045e934,
+    0 1px 5px #16055d2e;
+}
+.comment-ghost {
+  pointer-events: none;
+}
+.comment-mark[data-active="true"] .comment-target {
+  cursor: grab;
+}
+.comment-mark[data-active="true"] .comment-target:active {
+  cursor: grabbing;
+}
+.comment-layer .comment-mark .comment-handle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  border-radius: 50%;
+  scale: var(--comment-unit);
+  cursor: nwse-resize;
+  /* Keep the middle of even the smallest box available to move. */
+  clip-path: polygon(0 0, 100% 0, 100% 68%, 68% 68%, 68% 100%, 0 100%);
+}
+.comment-handle::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  background: var(--marker);
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px #1c13384d;
+}
+.comment-handle:focus-visible::before {
+  outline: 2px solid #201744;
+  outline-offset: 2px;
+}
+.comment-handle[data-adjust="nw"] {
+  top: 0;
+  left: 0;
+}
+.comment-layer .comment-mark [data-adjust="ne"] {
+  top: 0;
+  right: 0;
+  transform: scaleX(-1);
+  cursor: nesw-resize;
+}
+.comment-layer .comment-mark [data-adjust="sw"] {
+  bottom: 0;
+  left: 0;
+  transform: scaleY(-1);
+  cursor: nesw-resize;
+}
+.comment-handle[data-adjust="se"] {
+  bottom: 0;
+  right: 0;
+  transform: scale(-1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .comment-layer .comment-mark .comment-target:enabled:not([aria-pressed]):hover,
+  .comment-layer .comment-mark .comment-handle:enabled:not([aria-pressed]):hover {
+    background: transparent;
+  }
+  .comment-mark[data-active="false"][data-point="false"]:hover {
+    background: rgb(96 69 233 / 14%);
+  }
+  .comment-handle:hover::before {
+    background: white;
+    border-color: var(--marker);
+  }
+}
+
+.media-strip[role="dialog"] .media-ink {
+  width: var(--ink-width);
+  height: var(--ink-height);
+  translate: var(--ink-offset);
+}
+.media-strip .comment-hint[data-missed="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.media-strip[role="dialog"] .comment-tools {
+  width: min(390px, 100%);
+  padding-top: 6px;
+  gap: 12px;
+}
+.media-strip[role="dialog"] .comment-tools > div {
+  flex: none;
+  background: var(--paper);
+}
+.media-strip[role="dialog"] .comment-hint {
+  flex: 1;
+  text-align: center;
+}
+.media-strip[role="dialog"] .comment-field button {
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.media-strip[role="dialog"] .comment-suggestions button {
+  background: var(--paper);
+  padding-inline: clamp(7px, 3.2vw, 15px);
+}
+@container (max-width: 330px) {
+  .comment-tools button[aria-keyshortcuts="C"] svg {
+    display: none;
+  }
+}

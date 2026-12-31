@@ -27,6 +27,7 @@ export function useViewer(active: string | null, { width, height }: Size) {
   const actual = useRef<HTMLButtonElement>(null);
   const view = useRef(initialView);
   const [pan, setPan] = useState(false);
+  const [orientation, setOrientation] = useState({ zoom: 1, turns: 0 });
   const apply = useRef<((next: View) => void) | null>(null);
 
   function zoom(factor: number | "fit" | "actual") {
@@ -36,6 +37,14 @@ export function useViewer(active: string | null, { width, height }: Size) {
     const next = factor === "actual" ? native : factor === "fit" ? 1 : view.current.zoom * factor;
     apply.current?.(magnify(view.current, next, center, center, native));
     setPan(view.current.zoom > 1);
+  }
+
+  function zoomAt(value: number, x: number, y: number) {
+    if (!plane.current) return;
+    const rect = plane.current.getBoundingClientRect();
+    const point = { x: x - rect.left - rect.width / 2, y: y - rect.top - rect.height / 2 };
+    const native = 1 / fitScale(rect, { width, height }, view.current.turns);
+    apply.current?.(magnify(view.current, value, point, point, native));
   }
 
   function rotate() {
@@ -65,6 +74,14 @@ export function useViewer(active: string | null, { width, height }: Size) {
       const { x, y, turns, zoom } = view.current;
       const scale = fitScale(room, target, turns) * zoom;
       scene!.style.transform = `translate3d(${x}px,${y}px,0) rotate(${turns * 90}deg) scale(${scale})`;
+      // Keep ink in screen axes, so badges stay upright and 44px targets
+      // retain their size even when the underlying prototype is rotated.
+      stage!.style.setProperty("--ink-width", (turns % 2 ? height : width) * scale + "px");
+      stage!.style.setProperty("--ink-height", (turns % 2 ? width : height) * scale + "px");
+      stage!.style.setProperty("--ink-offset", `${x}px ${y}px`);
+      setOrientation((prev) =>
+        prev.zoom === zoom && prev.turns === turns ? prev : { zoom, turns },
+      );
       const atActualSize = Math.abs(scale - 1) < 0.00001;
       actual.current?.setAttribute("aria-pressed", String(atActualSize));
       if (percent.current) {
@@ -107,7 +124,7 @@ export function useViewer(active: string | null, { width, height }: Size) {
       if (
         event.button !== 0 ||
         points.size >= 2 ||
-        (event.target as Element).closest("video,button")
+        (event.target as Element).closest("video,button,.media-ink")
       )
         return;
       start = local(event);
@@ -171,8 +188,12 @@ export function useViewer(active: string | null, { width, height }: Size) {
       stage.removeEventListener("lostpointercapture", end);
       stage.removeEventListener("wheel", wheel);
       scene.style.removeProperty("transform");
+      stage.style.removeProperty("--ink-width");
+      stage.style.removeProperty("--ink-height");
+      stage.style.removeProperty("--ink-offset");
     };
   }, [active, width, height]);
 
-  return { plane, surface, percent, actual, pan, setPan, rotate, zoom, move };
+  const ink = { ...orientation, onPan: move, onZoom: zoomAt };
+  return { plane, surface, percent, actual, pan, setPan, rotate, zoom, move, ink };
 }

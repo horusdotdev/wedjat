@@ -1,0 +1,71 @@
+.review-head .save-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  max-width: 410px;
+  height: 40px;
+  line-height: 1.3;
+  color: var(--bad);
+}
+.review-head .save-notice[data-saved="true"] {
+  color: var(--ok);
+}
+.save-notice > div {
+  min-width: 0;
+  flex: 1;
+}
+.save-notice strong,
+.save-notice small,
+.receipt-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.save-notice small {
+  color: var(--ink);
+}
+.review-head .save-notice .press {
+  color: var(--bad);
+  background: color-mix(in srgb, currentColor 10%, var(--paper));
+}
+@media (max-width: 690px), (max-height: 540px) and (min-aspect-ratio: 4/3) {
+  /* Use the title's slot without moving the revision link, preview or note. */
+  .review-head .head-copy:has(+ .save-notice) {
+    flex: none;
+  }
+  .head-copy:has(+ .save-notice) h1,
+  .head-copy:has(+ .save-notice) > small {
+    width: 0;
+  }
+  .review-head .save-notice {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .review-head .save-notice svg {
+    display: none;
+  }
+  .review-head .save-notice .press {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+}
+.receipt:has(.receipt-copy) {
+  width: max-content;
+  max-width: min(95%, 580px);
+  border-radius: 22px;
+  padding: 10px 12px 10px 16px;
+}
+.receipt-copy {
+  min-width: 0;
+}
+.receipt-copy small {
+  color: inherit;
+  opacity: 0.8;
+}
+.receipt .press {
+  pointer-events: auto;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}

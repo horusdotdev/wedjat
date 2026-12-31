@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronRight, Clock3, Download, RefreshCw, X } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Clock3, Download, RefreshCw, X } from "lucide-react";
 import type { Feedback, Item, Submission, Variant } from "../contracts";
 import { assetUrl } from "../fate/browser";
 import {
@@ -15,16 +15,36 @@ import {
 } from "./review";
 import { Press, Sheet } from "./controls";
 import { isOpen } from "./queue";
+import "./feedback.css";
 
 type DialogProps = { session: Review; close: () => void };
 const date = (time: number) =>
   new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function Details({ reply, item }: { reply: Feedback; item?: Item }) {
+  const { note = "", annotations = [] } = reply;
   return (
     <>
       <strong>{describe(reply, item) || "Cleared"}</strong>
-      {reply.note && <p className="preserve">{reply.note}</p>}
+      {!!(note || annotations.length) && (
+        <p className="preserve">
+          {annotations.map((mark, i) => {
+            const variant = item?.variants.find((v) => v.id === mark.variantId);
+            const label = [variant?.title ?? mark.variantId, mark.screen, mark.theme]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <span key={mark.id}>
+                {note.slice(annotations[i - 1]?.offset ?? 0, mark.offset)}
+                <span className="comment-summary">
+                  <b>{i + 1}</b> {mark.text} <small>({label})</small>
+                </span>
+              </span>
+            );
+          })}
+          {note.slice(annotations.at(-1)?.offset ?? 0)}
+        </p>
+      )}
       {reply.request && (
         <p className="preserve">
           Request {reply.request.count} {reply.request.count === 1 ? "variant" : "variants"}
@@ -39,19 +59,220 @@ function Details({ reply, item }: { reply: Feedback; item?: Item }) {
     </>
   );
 }
-function Entry({ session, draft }: { session: Review; draft: Reply }) {
-  const item = session.snapshot.items.find((i) => i.id === draft.itemId);
+export function Shortcuts({ close }: { close: () => void }) {
+  const shortcuts: [string, string[], string?][] = [
+    ["Focus the note", ["N"]],
+    ["Leave the note editor", ["Esc"]],
+    [
+      "Send all drafts",
+      ["⌘", "Enter", "or", "Ctrl", "Enter"],
+      "From the main note or review page, this sends all drafts immediately. It won’t send from other text fields or dialogs.",
+    ],
+    [
+      "Previous or next item",
+      ["←", "→"],
+      "Click a blank part of the page first. Item arrows only work when no button or field has focus.",
+    ],
+    ["Try the prototype", ["T"]],
+    ["Zoom in, out or fit", ["+", "−", "0"]],
+    ["Pan when zoomed", ["Arrows"]],
+    ["Select Comment on live prototypes", ["C"]],
+    ["Toggle the draw cursor on stills", ["C"]],
+    ["Place a pin", ["P"]],
+    ["Outline an area", ["A"]],
+    ["Adjust the mark from a comment", ["Shift", "Tab"]],
+    ["Select an area corner", ["Tab"]],
+    ["Move or resize the mark", ["Arrows"]],
+    ["Reopen a comment", ["1–9"]],
+    ["Approve or discard", ["Y", "X"]],
+    ["Request variants", ["V"]],
+    ["Close or return to Comment", ["Esc"]],
+    ["Show shortcuts", ["?"]],
+  ];
   return (
-    <div className="stack">
-      <b>{item?.title ?? draft.itemId}</b>
-      <small>
-        {item?.kind === "overview" && "General feedback · "}
-        {item ? context({ ...item, revision: draft.revision }) : "r" + draft.revision}
-        {draft.variantId ? " · " + draft.variantId : ""}
-        {item && item.revision > draft.revision ? " · Earlier revision" : ""}
-      </small>
-      <Details reply={draft} item={item?.revision === draft.revision ? item : undefined} />
+    <Sheet title="Keyboard shortcuts" close={close}>
+      <dl className="shortcuts">
+        {shortcuts.map(([label, keys, hint]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {keys.map((key, index) =>
+                key === "or" ? <span key={index}>or</span> : <kbd key={index}>{key}</kbd>,
+              )}
+            </dd>
+            {hint && <dd className="muted">{hint}</dd>}
+          </div>
+        ))}
+      </dl>
+      <p className="muted">
+        Shortcuts depend on the screen and your access. Letter shortcuts pause while typing. In Try
+        mode, press C to return to Comment.
+      </p>
+    </Sheet>
+  );
+}
+const itemName = (item: Item) => [item.section, item.title].filter(Boolean).join(" · ");
+
+function useEntryInfo(session: Review, draft: Reply) {
+  const { itemId, revision, variantId } = draft;
+  const current = session.snapshot.items.find((i) => i.id === itemId);
+  const earlier = !!current && current.revision > revision;
+  const [past, setPast] = useState<Item>();
+  useEffect(() => {
+    if (!earlier) return;
+    let active = true;
+    session.execute({ op: "history", itemId }).then(
+      (items) => {
+        if (active) setPast(items.find((i) => i.revision === revision));
+      },
+      () => {}, // The stable item ID and revision still identify an offline entry.
+    );
+    return () => {
+      active = false;
+    };
+  }, [session, earlier, itemId, revision]);
+  const item = earlier
+    ? past?.id === itemId && past.revision === revision
+      ? past
+      : undefined
+    : current;
+  const name = item ? itemName(item) : itemId;
+  const scope = item ? context(item) : "r" + revision;
+  const duplicate =
+    item &&
+    session.snapshot.items.some(
+      (i) => i.id !== itemId && itemName(i) === name && context(i) === scope,
+    );
+  const detail = [
+    item?.kind === "overview" && "General feedback",
+    scope,
+    variantId,
+    (duplicate || (item && earlier)) && itemId,
+    earlier && "Earlier revision",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { item, name, detail };
+}
+
+export function SaveNotice({
+  session,
+  current,
+  recover,
+}: {
+  session: Review;
+  current: string;
+  recover: () => void;
+}) {
+  const failures = [...session.pending].filter(([, p]) => p.error || p.conflict !== undefined);
+  const failed = failures.find(([key]) => key === current) ?? failures[0];
+  const [last, setLast] = useState<Reply>();
+  const edit = failed?.[1];
+  const retryable = edit && edit.conflict === undefined ? edit.draft : undefined;
+  const pending = last && session.pending.has(targetKey(last));
+  useEffect(() => {
+    if (retryable) setLast(retryable);
+    else if (edit) setLast(undefined);
+    else if (last && !pending) {
+      const timer = setTimeout(() => setLast(undefined), 4200);
+      return () => clearTimeout(timer);
+    }
+  }, [retryable, edit, last, pending]);
+  const draft = edit?.draft ?? last;
+  if (!draft) return null;
+  const key = targetKey(draft);
+  const status = session.status(key);
+  const saved = status === "Saved";
+  if (!edit && !saved && status !== "Saving…") return null;
+  const item = session.snapshot.items.find((i) => itemKey(i) === key);
+  const name = item
+    ? [item.title, item.section].filter(Boolean).join(" · ")
+    : draft.itemId + " · r" + draft.revision;
+  const conflict = status === "Conflict";
+  const label = saved
+    ? "Draft saved"
+    : conflict
+      ? "Resolve conflict"
+      : edit
+        ? "Needs saving"
+        : "Saving…";
+  return (
+    <div className="save-notice" data-saved={saved} role="status">
+      {saved ? <Check /> : <AlertCircle />}
+      <div>
+        <strong>
+          {label}
+          {failures.length > 1 && ` (${failures.length})`}
+        </strong>
+        <small title={name}>
+          {saved ? "Still private · " : ""}
+          {name}
+        </small>
+      </div>
+      {edit &&
+        (conflict || (item && !session.canEdit(item)) ? (
+          <Press onPress={recover}>Review</Press>
+        ) : (
+          <Press key={key} onPress={() => void session.flush(key)}>
+            <RefreshCw />
+            Retry
+          </Press>
+        ))}
     </div>
+  );
+}
+
+export function Receipt({
+  session,
+  receipt,
+  open,
+}: {
+  session: Review;
+  receipt: Submission;
+  open: () => void;
+}) {
+  const { name, detail } = useEntryInfo(session, receipt.entries[0]);
+  return (
+    <>
+      <span className="receipt-copy">
+        Sent {receipt.entries.length} · {new Date(receipt.submittedAt).toLocaleTimeString()}
+        <small>
+          {name} · {detail}
+          {receipt.entries.length > 1 && ` + ${receipt.entries.length - 1} more`}
+        </small>
+      </span>
+      <Press onPress={open}>View receipt</Press>
+    </>
+  );
+}
+
+function Entry({
+  session,
+  draft,
+  include,
+}: {
+  session: Review;
+  draft: Reply;
+  include?: { checked: boolean; change: (checked: boolean) => void };
+}) {
+  const { item, name, detail } = useEntryInfo(session, draft);
+  return (
+    <>
+      {include && (
+        <input
+          type="checkbox"
+          aria-label={`Include ${name} · ${detail} · ${describe(draft, item) || "Cleared"}`}
+          checked={include.checked}
+          disabled={!!session.batch}
+          onChange={(event) => include.change(event.target.checked)}
+        />
+      )}
+      <div className="stack">
+        <b>{name}</b>
+        <small>{detail}</small>
+        <Details reply={draft} item={item} />
+      </div>
+    </>
   );
 }
 export function FeedbackSheet({
@@ -66,8 +287,11 @@ export function FeedbackSheet({
   const stale = !session.batch && batch.some((d) => session.stale(d));
   return (
     <Sheet title="Send feedback" close={close} locked={session.sending}>
-      {session.batch && !session.sending && (
-        <p>Waiting for a receipt. Retry the same batch to check delivery.</p>
+      {session.deliveryChanged ? (
+        <p role="status">A newer edit exists. Retry will only check for a receipt.</p>
+      ) : (
+        session.batch &&
+        !session.sending && <p>Waiting for a receipt. Retry the same batch to check delivery.</p>
       )}
       {blocked.length > 0 && (
         <p className="notice" role="status">
@@ -76,33 +300,38 @@ export function FeedbackSheet({
         </p>
       )}
       {entries.length > 1 && !session.batch && (
-        <Press
-          onPress={() =>
-            setSelected(
-              selected.size === entries.length ? new Set() : new Set(entries.map(targetKey)),
-            )
-          }
-        >
-          {selected.size === entries.length ? "Clear selection" : "Select all"}
-        </Press>
+        <div className="row">
+          <Press
+            onPress={() =>
+              setSelected(
+                selected.size === entries.length ? new Set() : new Set(entries.map(targetKey)),
+              )
+            }
+          >
+            {selected.size === entries.length ? "Clear selection" : "Select all"}
+          </Press>
+          <small aria-live="polite">
+            {batch.length} of {entries.length} selected
+          </small>
+        </div>
       )}
       {entries.map((draft) => {
         const key = targetKey(draft);
         return (
           <label className="entry" key={key}>
-            <input
-              type="checkbox"
-              aria-label={"Include " + draft.itemId + " r" + draft.revision}
-              checked={selected.has(key)}
-              disabled={!!session.batch}
-              onChange={(event) => {
-                const next = new Set(selected);
-                if (event.target.checked) next.add(key);
-                else next.delete(key);
-                setSelected(next);
+            <Entry
+              session={session}
+              draft={draft}
+              include={{
+                checked: selected.has(key),
+                change: (checked) => {
+                  const next = new Set(selected);
+                  if (checked) next.add(key);
+                  else next.delete(key);
+                  setSelected(next);
+                },
               }}
             />
-            <Entry draft={draft} session={session} />
             {!session.batch && session.stale(draft) && <span className="error">Changed</span>}
           </label>
         );
@@ -141,12 +370,14 @@ export function FeedbackSheet({
     </Sheet>
   );
 }
-export function History({ session, close }: DialogProps) {
+export function History({ session, close, receiptId }: DialogProps & { receiptId?: string }) {
   const submissions = session.snapshot.submissions
-    .filter((s) => s.author === session.snapshot.principal.author)
+    .filter(
+      (s) => s.author === session.snapshot.principal.author && (!receiptId || s.id === receiptId),
+    )
     .sort((a, b) => b.cursor - a.cursor);
   return (
-    <Sheet title="Feedback history" close={close}>
+    <Sheet title={receiptId ? "Feedback receipt" : "Feedback history"} close={close}>
       {submissions.length === 0 && <p>Your sent feedback will appear here.</p>}
       {submissions.map((s, i) => (
         <details key={s.id} open={i === 0}>
@@ -453,7 +684,7 @@ export function Bulk({
       {eligible.map((i) => (
         <div className="entry" key={i.id}>
           <div className="stack">
-            <b>{i.title}</b>
+            <b>{itemName(i)}</b>
             <small>{context(i)}</small>
             <Details reply={planned(i, action, choice)!} item={i} />
           </div>

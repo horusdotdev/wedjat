@@ -69,7 +69,7 @@ export function describe(d: Feedback, item?: Item) {
   if (d.decision === "choose" && choices) return choices;
   if (d.decision) return labels[d.decision];
   if (d.request) return "Variants requested";
-  return d.note?.trim() ? "Note added" : "";
+  return d.note?.trim() || d.annotations?.length ? "Note added" : "";
 }
 export function ready(item: Item, id: string) {
   return item.variants.some(
@@ -82,14 +82,42 @@ export const reference = ({ itemId, revision, variantId, version }: DraftRef): D
   ...(variantId ? { variantId } : {}),
   version,
 });
-const clean = ({ decision, choices, note, request }: Feedback): Feedback => ({
+const clean = ({ decision, choices, note, annotations, request }: Feedback): Feedback => ({
   ...(decision ? { decision } : {}),
   ...(choices?.length && decision === "choose" ? { choices } : {}),
   ...(note ? { note } : {}),
+  ...(annotations?.length ? { annotations } : {}),
   ...(request ? { request } : {}),
 });
-export const sameFeedback = (a: Feedback, b: Feedback) =>
-  JSON.stringify(clean(a)) === JSON.stringify(clean(b));
+// The server may return object keys in schema order. Only array order matters.
+function feedbackKey(feedback: Feedback) {
+  const { annotations, request, ...fields } = clean(feedback);
+  return JSON.stringify([
+    fields,
+    annotations?.map((a) => [
+      a.id,
+      a.variantId,
+      a.assetId,
+      a.x,
+      a.y,
+      a.width,
+      a.height,
+      a.text,
+      a.offset,
+      a.screen,
+      a.theme,
+    ]),
+    request && [request.text, request.count, request.variantId],
+  ]);
+}
+export const sameFeedback = (a: Feedback, b: Feedback) => feedbackKey(a) === feedbackKey(b);
+// The owner drops whitespace-only notes once their last inline mark is removed.
+function matchesSave(saved: Draft, local: Feedback) {
+  return sameFeedback(
+    saved,
+    local.note?.trim() || local.annotations?.length ? local : { ...local, note: undefined },
+  );
+}
 export const humanError = (reason: unknown) =>
   reason && typeof reason === "object" && "message" in reason
     ? String(reason.message)
@@ -289,7 +317,7 @@ export class Review {
     for (const [key, p] of this.pending) {
       const remote = this.drafts.get(key);
       if (!remote || this.writing.has(key) || remote.version <= p.draft.version) continue;
-      if (sameFeedback(remote, p.draft)) this.pending.delete(key);
+      if (matchesSave(remote, p.draft)) this.pending.delete(key);
       else p.conflict = remote;
     }
     this.offline = false;
@@ -385,6 +413,27 @@ export class Review {
   get feedbackCount() {
     return this.batch?.entries.length ?? this.sendable.length + this.saving.length;
   }
+  // An unacknowledged delivery is immutable. A newer local edit can leave its
+  // old version valid on the owner until we save or resolve it.
+  get deliveryChanged() {
+    return (
+      this.batch?.entries.some((entry) => {
+        const key = targetKey(entry);
+        const local = this.pending.get(key);
+        return (
+          (this.drafts.get(key)?.version ?? 0) > entry.version ||
+          (local &&
+            (local.conflict !== undefined ||
+              local.draft.version !== entry.version ||
+              !sameFeedback(local.draft, entry)))
+        );
+      }) ?? false
+    );
+  }
+  get sendAllBlocked() {
+    if (this.batch) return false;
+    return [...this.pending.values()].some((p) => p.error && p.conflict === undefined);
+  }
   // Freeze the scope at the time of the press. Wait for older writes on the
   // same targets, but never silently add edits made while we were waiting.
   async prepareFeedback(): Promise<Reply[] | undefined> {
@@ -409,8 +458,7 @@ export class Review {
       for (const edit of saving) {
         const key = targetKey(edit.draft);
         const saved = this.drafts.get(key);
-        const draft = edit.draft.note?.trim() ? edit.draft : { ...edit.draft, note: undefined };
-        if (this.pending.has(key) || !saved || !sameFeedback(saved, draft)) {
+        if (this.pending.has(key) || !saved || !matchesSave(saved, edit.draft)) {
           this.submitError =
             "Feedback changed or could not be saved. Review your drafts before sending.";
           return;
@@ -423,15 +471,27 @@ export class Review {
       this.emit();
     }
   }
-  edit(item: Item, fields: Feedback) {
+  edit(item: Item, fields: Feedback, noteBase?: Pick<Feedback, "note" | "annotations">) {
     const key = itemKey(item),
       prior = this.reply(item);
-    const draft = { ...reference(prior), ...clean({ ...prior, ...fields }) };
+    // Text and its inline positions form one edit. Other changes carry both forward.
+    const updated = { ...prior, ...fields };
+    if ("note" in fields) updated.annotations = fields.annotations;
+    const draft = { ...reference(prior), ...clean(updated) };
     if (!this.canWrite(draft) || sameFeedback(prior, draft)) return;
+    // The IME may have started before a refresh. Compare only what the
+    // editor saw, so an unrelated decision or version bump is harmless.
     const pending = this.pending.get(key);
-    this.pending.set(key, { draft, conflict: pending?.conflict });
+    let conflict = pending?.conflict;
+    if (noteBase && !sameFeedback(noteBase, { note: prior.note, annotations: prior.annotations }))
+      conflict = this.drafts.get(key) ?? null;
+    // Keep the failure visible while typing. Retry (or reconnect) will save
+    // the latest edit, without briefly making the old version sendable.
+    const error = pending?.error;
+    this.pending.set(key, { draft, conflict, error, manualRetry: pending?.manualRetry });
     this.persist();
-    this.schedule(key, "note" in fields ? 200 : 0);
+    if (conflict === undefined && !error)
+      this.schedule(key, "note" in fields || "annotations" in fields ? 200 : 0);
     this.emit();
   }
   private schedule(key: string, delay: number) {
@@ -484,8 +544,8 @@ export class Review {
       if (error.status === 409 || error.code === "conflict") {
         const remote = (error.details as { current?: Draft })?.current ?? null;
         if (remote) this.record(remote);
-        if (remote && sameFeedback(remote, current.draft)) this.pending.delete(key);
-        else if (remote && sameFeedback(remote, pending.draft) && current !== pending)
+        if (remote && matchesSave(remote, current.draft)) this.pending.delete(key);
+        else if (remote && matchesSave(remote, pending.draft) && current !== pending)
           current.draft = { ...current.draft, version: remote.version };
         else current.conflict = remote;
       } else {
@@ -536,6 +596,28 @@ export class Review {
     this.persist();
     this.emit();
     try {
+      if (this.deliveryChanged) {
+        // Check for a lost receipt without dispatching a superseded draft.
+        // Only retire the key if the owner has advanced past that version.
+        await this.refresh();
+        const receipt = this.snapshot.submissions.find(
+          (s) => s.author === this.snapshot.principal.author && s.retryKey === batch.retryKey,
+        );
+        if (receipt) return receipt;
+        if (
+          batch.entries.some((d) =>
+            this.snapshot.drafts.some(
+              (remote) => targetKey(remote) === targetKey(d) && remote.version > d.version,
+            ),
+          )
+        ) {
+          this.batch = undefined;
+          this.submitError = "Drafts changed. Close and review the updated drafts.";
+        } else {
+          this.submitError = "Receipt unavailable. Save or resolve the newer edit before retrying.";
+        }
+        return;
+      }
       const receipt = await this.execute({
         op: "submit",
         retryKey: batch.retryKey,

@@ -18,18 +18,28 @@ const maxZoom = 6;
 
 // Reserve the caption, then fit as many full-size alternatives as possible.
 // A small reduction is worthwhile if it eliminates the need to scroll.
-export function compareLayout(room: Size, target: Size, count: number, storyboard: boolean) {
+export function compareLayout(
+  room: Size,
+  target: Size,
+  count: number,
+  storyboard: boolean,
+  caption = true,
+) {
   const gap = Math.min(48, Math.max(16, room.width * 0.036));
   const available = Math.max(1, room.width - 24);
-  const height = Math.max(96, room.height - 76 - (storyboard ? 44 : 0));
+  const height = Math.max(96, room.height - 24 - (caption ? 64 : 0) - (storyboard ? 44 : 0));
   const ratio = target.width / target.height;
   const full = Math.min(available, height * ratio, Math.max(260, target.width));
   const even = (available - gap * (count - 1)) / Math.max(1, count);
-  const fits = even >= Math.max(Math.min(168, available), full * 0.9) || count < 2;
+  // Leave room for per-card controls when several variants fit together.
+  const minimum = Math.min(storyboard || count > 7 ? 196 : 168, available);
+  const fits = even >= Math.max(minimum, full * 0.9) || count < 2;
+  // Shared picker and choice take one row. Fit individual captions under
+  // side-by-side previews with room for their names.
   const width = fits
-    ? Math.min(even, full)
-    : Math.min(Math.max(1, room.width - 84), Math.max(96, height - 32) * ratio, full);
-  const card = Math.max(width, Math.min(168, available));
+    ? Math.min(even, full, count > 1 ? Math.max(96, height - 12) * ratio : full)
+    : Math.min(Math.max(1, room.width - Math.max(70, 2 * gap + 24)), full);
+  const card = Math.max(width, minimum);
   return { gap, fits, card, width, height: width / ratio };
 }
 

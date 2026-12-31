@@ -114,7 +114,24 @@ try {
   assert.equal(attachment.headers.get("content-type"), "application/octet-stream");
   assert.equal((await originalFetch(assetUrl(image.id))).status, 401);
   const target = { itemId: "hero", revision: 1, version: 0 };
-  const draft = await execute({ op: "saveDraft", draft: { ...target, note: "Check spacing." } });
+  const annotations = [
+    {
+      id: "spacing",
+      variantId: "one",
+      assetId: image.id,
+      x: 0.1,
+      y: 0.2,
+      width: 0.3,
+      height: 0.5,
+      text: "Reduce the gap",
+      offset: 5,
+    },
+  ];
+  const draft = await execute({
+    op: "saveDraft",
+    draft: { ...target, note: "Check spacing.", annotations },
+  });
+  assert.deepEqual(draft.annotations, annotations);
   assert.equal(draft.version, 1);
   await assert.rejects(execute({ op: "saveDraft", draft: target }), {
     status: 409,
@@ -130,7 +147,9 @@ try {
   await assert.rejects(execute(submit), /Dropped receipt/);
   const committed = authority.execute(publisher, { op: "feedback" }).submissions;
   assert.equal(committed.length, 1);
-  assert.equal((await execute(submit)).id, committed[0].id);
+  assert.deepEqual(committed[0].entries[0].annotations, annotations);
+  assert.deepEqual(await execute(submit), committed[0]);
+  assert.deepEqual((await execute({ op: "snapshot" })).drafts[0].annotations, annotations);
   assert.equal(authority.execute(publisher, { op: "feedback" }).submissions.length, 1);
   await execute({ op: "snapshot" });
   let changed = Promise.withResolvers<void>();
@@ -175,6 +194,31 @@ try {
     ),
   );
   assert.equal(drafts.filter((draft) => draft.dirty).length, 202);
+  // Several simultaneous full-size saves exceed Fate's batch limit. Each is
+  // independently valid even when JSON escaping expands a UTF-16 code unit.
+  const large = {
+    note: "漢".repeat(65536),
+    request: { count: 1, text: "あ".repeat(65536) },
+    annotations: Array.from({ length: 64 }, (_, i) => ({
+      ...annotations[0],
+      id: String(i),
+      text: "漢\u0001\u0002\u0003".repeat(500),
+      screen: "文".repeat(256),
+      offset: 65536,
+    })),
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(large)) > 1024 ** 2);
+  const saved = await Promise.all(
+    drafts
+      .slice(0, 9)
+      .map(({ itemId, version, revision }) =>
+        execute({ op: "saveDraft", draft: { itemId, version, revision, ...large } }),
+      ),
+  );
+  for (const result of saved) {
+    assert.equal(result.version, 2);
+    assert.deepEqual(result.annotations, large.annotations);
+  }
   authority.revoke(invite);
   notify();
   await assert.rejects(execute({ op: "snapshot" }), { status: 401 });

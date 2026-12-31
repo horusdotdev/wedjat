@@ -1,0 +1,93 @@
+.comment-popover {
+  position: fixed;
+  z-index: 20;
+  width: 336px;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.comment-popover[data-above] {
+  flex-direction: column-reverse;
+}
+.comment-field,
+.comment-suggestions button {
+  pointer-events: auto;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px var(--tint),
+    0 3px 6px #0001,
+    0 10px 24px #0002;
+}
+.comment-field {
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 6px 6px 14px;
+  border-radius: 22px;
+}
+.comment-field:focus-within {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 10px 22px #0002;
+}
+.comment-index {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #6045e9;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  margin-top: 9px;
+}
+.comment-field label {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 9px 3px;
+  padding: 8px 0;
+  cursor: text;
+}
+.comment-field textarea {
+  display: block;
+  width: 100%;
+  font-size: 16px;
+  line-height: 24px;
+  field-sizing: content;
+  resize: none;
+  max-height: 96px;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+  caret-color: var(--accent);
+  outline: none;
+}
+.comment-field button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.comment-field button:not(.error) {
+  color: var(--muted);
+}
+.comment-suggestions {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.comment-suggestions button {
+  min-height: 40px;
+  border-radius: 24px;
+  padding: 0 clamp(7px, 3.2vw, 15px);
+  font-size: clamp(13px, 4vw, 14px);
+  font-weight: 580;
+}
+@media (hover: hover) {
+  .comment-field button:hover,
+  .comment-suggestions button:hover {
+    background: var(--wash);
+  }
+}

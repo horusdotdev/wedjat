@@ -4,7 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { Authority, AuthorityError } from "../../src/core";
-import type { Asset, DraftRef, Feedback, PublishItem, Variant } from "../../src/contracts";
+import type {
+  Annotation,
+  Asset,
+  DraftRef,
+  Feedback,
+  PublishItem,
+  Variant,
+  WalkthroughStep,
+} from "../../src/contracts";
 
 let directory: string, owner: Authority, agent: string, human: string, asset: Asset;
 beforeEach(() => {
@@ -19,6 +27,17 @@ afterEach(() => {
   rmSync(directory, { force: true, recursive: true });
 });
 const option = (id: string): Variant => ({ id, title: id, artifacts: [asset] });
+const pin = (id: string): Annotation => ({
+  id,
+  variantId: "original",
+  assetId: asset.id,
+  x: 0.25,
+  y: 0.5,
+  width: 0,
+  height: 0,
+  text: "Move this label",
+  offset: 0,
+});
 function proposal(id: string): PublishItem {
   return { id, title: id, kind: "proposal", variants: [option("original")] };
 }
@@ -173,6 +192,56 @@ describe("review overview", () => {
     ).toBeUndefined();
   });
 
+  test("reviewers receive mixed clicks, drags and holds with independent timing defaults", () => {
+    const intro = overview();
+    const steps: WalkthroughStep[] = [
+      { target: "button" },
+      { target: "button", delayMs: 900, gesture: { from: [0, 0.5], to: [1, 0.5] } },
+      { target: "button", gesture: { from: [0.2, 1], to: [0.8, 0], durationMs: 200 } },
+      { target: "button", gesture: { from: [0.5, 0.5], to: [0.5, 0.5], durationMs: 3000 } },
+    ];
+    intro.variants[1].walkthrough = steps;
+    publish(intro);
+    const expected: WalkthroughStep[] = [
+      { target: "button", delayMs: 1500 },
+      {
+        target: "button",
+        delayMs: 900,
+        gesture: { from: [0, 0.5], to: [1, 0.5], durationMs: 700 },
+      },
+      { ...steps[2], delayMs: 1500 },
+      { ...steps[3], delayMs: 1500 },
+    ];
+    expect(snapshot().items[0].variants[1].walkthrough).toEqual(expected);
+    const history = owner.execute(human, { op: "history", itemId: intro.id });
+    expect(history[0].variants[1].walkthrough).toEqual(expected);
+  });
+
+  test("rejects malformed or out-of-range gestures before publishing", () => {
+    const intro = overview();
+    const valid = { from: [0, 0], to: [1, 1] };
+    for (const gesture of [
+      null,
+      { from: [0, 0] },
+      { to: [1, 1] },
+      { ...valid, from: [0] },
+      { ...valid, to: [1, 1, 1] },
+      { ...valid, from: [-0.01, 0] },
+      { ...valid, to: [1, 1.01] },
+      { ...valid, from: [0, NaN] },
+      { ...valid, to: ["1", 1] },
+      { ...valid, durationMs: 199 },
+      { ...valid, durationMs: 3001 },
+      { ...valid, durationMs: 700.5 },
+      { ...valid, durationMs: "700" },
+      { ...valid, script: "custom action" },
+    ]) {
+      intro.variants[1].walkthrough = [{ target: "button", gesture } as WalkthroughStep];
+      error(() => publish(intro), 400);
+    }
+    expect(snapshot().items).toHaveLength(0);
+  });
+
   test("legacy HTML remains readable until explicitly replaced with a guided direction", () => {
     const intro = overview();
     const [still, html] = intro.variants;
@@ -230,7 +299,10 @@ describe("review overview", () => {
   });
 
   test("only item-wide notes are valid, even with full decision access", () => {
-    publish(overview());
+    const intro = overview();
+    publish(intro);
+    const mark = { ...pin("a"), variantId: "parts", assetId: intro.variants[0].artifacts[0].id };
+    error(() => edit("intro", { annotations: [mark] }), 400);
     for (const decision of ["approve", "discard", "defer", "choose"] as const) {
       error(() => edit("intro", { decision }), 400);
     }
@@ -248,6 +320,174 @@ describe("review overview", () => {
     const writer = owner.issue({ author: "reviewer", roles: ["view", "feedback"] });
     const draft = edit("intro", { note: "One general thought" }, 0, 1, writer);
     expect(edit("intro", {}, draft.version, 1, writer).dirty).toBe(false);
+  });
+});
+
+describe("inline notes", () => {
+  test("annotation-only submissions survive restart, retries, later decisions, edits and deletion", () => {
+    publish(proposal("a"));
+    const annotations = [{ ...pin("first"), screen: "Details", theme: "dark" as const }];
+    const saved = edit("a", { annotations });
+    expect(saved.dirty).toBe(true);
+    expect(saved.note).toBeUndefined();
+    expect(snapshot(agent).drafts).toEqual([]);
+    expect(feed().submissions).toEqual([]);
+    const first = submit("first", [saved]);
+    const noteOrigin = { revision: 1, version: 1 };
+    expect(first.entries[0]).toMatchObject({ annotations, changed: ["annotations"], noteOrigin });
+    owner.close();
+    owner = new Authority(directory);
+    expect(submit("first", [saved])).toEqual(first);
+    expect(snapshot().drafts[0]).toMatchObject({ annotations, dirty: false });
+    const approved = edit("a", { ...snapshot().drafts[0], decision: "approve" }, 1);
+    const second = submit("second", [approved]);
+    expect(second.entries[0]).toMatchObject({
+      annotations,
+      noteOrigin,
+      previousSubmissionId: first.id,
+      changed: ["decision"],
+    });
+    const revised = [{ ...annotations[0], text: "Leave it here" }];
+    const third = submit("third", [edit("a", { decision: "approve", annotations: revised }, 2)]);
+    expect(third.entries[0]).toMatchObject({
+      annotations: revised,
+      changed: ["annotations"],
+      noteOrigin: { revision: 1, version: 3 },
+    });
+    expect(edit("a", { decision: "approve", annotations: revised }, 3).dirty).toBe(false);
+    const cleared = edit("a", { decision: "approve", annotations: [] }, 4);
+    expect(cleared.annotations).toBeUndefined();
+    const last = submit("deleted", [cleared]);
+    expect(last.entries[0].changed).toEqual(["annotations"]);
+    expect(last.entries[0].noteOrigin).toBeUndefined();
+    expect(feed().submissions).toEqual([first, second, third, last]);
+    expect(snapshot().submissions).toEqual([first, second, third, last]);
+    expect(edit("a", { decision: "approve" }, 5).dirty).toBe(false);
+  });
+
+  test("keeps Unicode offsets, tied positions, whitespace and the exact older revision", () => {
+    const still = owner.putAsset(agent, Buffer.from("still"), "image/png");
+    const extra = { ...option("extra"), artifacts: [still] };
+    publish({ ...proposal("a"), variants: [option("original"), extra] });
+    const area = {
+      ...pin("z"),
+      variantId: extra.id,
+      assetId: still.id,
+      width: 0.75,
+      height: 0.5,
+      offset: 2,
+    };
+    const annotations = [area, { ...pin("a"), offset: 2, x: 1, y: 1 }];
+    const request = { text: "Another layout", count: 1 };
+    const saved = edit("a", { note: "💡", annotations, request });
+    publish({ ...proposal("a"), parent: 1, variants: [option("extra")] });
+    error(() => edit("a", { note: "💡", annotations }, 0, 2), 400);
+    const entry = submit("old", [saved]).entries[0];
+    expect(entry).toMatchObject({ note: "💡", revision: 1, annotations, request });
+    expect(snapshot().drafts[0]).toMatchObject({ annotations, version: 2 });
+    expect(snapshot().drafts[0].request).toBeUndefined();
+    const reordered = edit("a", { note: "💡", annotations: [...annotations].reverse() }, 2);
+    expect(reordered.dirty).toBe(true);
+    expect(edit("a", { note: " \n", annotations }, 3).note).toBe(" \n");
+    const history = owner.execute(agent, { op: "history", itemId: "a" });
+    expect(history[1].variants[1].artifacts).toEqual([still]);
+  });
+
+  test("rejects malformed or out-of-range tags without changing the saved draft", () => {
+    publish(proposal("a"));
+    const mark = pin("one");
+    for (const invalid of [
+      { id: "" },
+      { id: "x".repeat(257) },
+      { assetId: "not-an-asset" },
+      { x: -0.01 },
+      { y: 1.01 },
+      { x: NaN },
+      { y: Infinity },
+      { width: 0.25 },
+      { height: 0.5 },
+      { width: -1, height: 0.25 },
+      { width: 0.76, height: 0.2 },
+      { width: 0.3, height: 0.51 },
+      { offset: -1 },
+      { offset: 0.5 },
+      { offset: 1 },
+      { text: "  " },
+      { text: "x".repeat(2001) },
+      { screen: "" },
+      { screen: "x".repeat(257) },
+      { theme: "unknown" },
+      { revision: 2 },
+    ]) {
+      error(() => edit("a", { annotations: [{ ...mark, ...invalid } as Annotation] }), 400);
+    }
+    error(() => edit("a", { annotations: [mark, { ...mark, id: " one " }] }), 400);
+    error(() => edit("a", { note: "A", annotations: [{ ...pin("two"), offset: 1 }, mark] }), 400);
+    const many = Array.from({ length: 64 }, (_, i) => pin(String(i)));
+    error(() => edit("a", { annotations: [...many, mark] }), 400);
+    expect(snapshot().drafts).toHaveLength(0);
+    many[0] = { ...mark, text: "x".repeat(2000), screen: "s".repeat(256) };
+    expect(edit("a", { annotations: many }).annotations).toEqual(many);
+  });
+
+  test("requires supported evidence on the marked ready variant and enforces grants", () => {
+    const unsupported = ["video/mp4", "image/gif", "image/svg+xml"].map((mime) =>
+      owner.putAsset(agent, Buffer.from(mime), mime),
+    );
+    publish({
+      ...proposal("a"),
+      variants: [
+        { ...option("original"), producer: "alice" },
+        { ...option("other"), producer: "bob", artifacts: unsupported },
+        { ...option("pending"), status: "pending" },
+        { ...option("failed"), status: "failed" },
+      ],
+    });
+    const mark = pin("a");
+    for (const variantId of ["missing", "pending", "failed", "other"])
+      error(() => edit("a", { annotations: [{ ...mark, variantId }] }), 400);
+    for (const { id } of unsupported)
+      error(() => edit("a", { annotations: [{ ...mark, variantId: "other", assetId: id }] }), 400);
+    const draft = { itemId: "a", revision: 1, version: 0, annotations: [mark] };
+    const save = (variantId: string, token = human) =>
+      owner.execute(token, { op: "saveDraft", draft: { ...draft, variantId } });
+    const writer = owner.issue({ author: "writer", roles: ["view", "feedback"] });
+    const restricted = owner.issue({
+      author: "writer",
+      roles: ["view", "feedback"],
+      itemIds: ["b"],
+    });
+    const alice = owner.issue({ author: "alice", roles: ["view", "publish"] });
+    const bob = owner.issue({ author: "bob", roles: ["view", "publish"] });
+    error(() => save("other"), 400);
+    error(() => save("original", restricted), 403);
+    error(() => save("original", alice), 403);
+    const saved = save("original", writer);
+    error(() => submit("scoped", [saved], restricted), 403);
+    const receipt = submit("scoped", [saved], writer);
+    expect(feed(0, 1, alice).submissions).toEqual([receipt]);
+    expect(feed(0, 1, bob).submissions).toEqual([]);
+    expect(snapshot(restricted).submissions).toEqual([]);
+    expect(snapshot().submissions).toEqual([]);
+    error(() => owner.execute(bob, { op: "ack", submissionId: receipt.id }), 404);
+    // Marks in an item-wide note share that note's audience, even with a
+    // variant request that is private to one producer.
+    const shared = edit("a", {
+      note: "Check both options",
+      annotations: [mark],
+      request: { variantId: "original", text: "One more", count: 1 },
+    });
+    const current = edit("a", { ...shared, annotations: [{ ...mark, x: 0.1 }] }, 1);
+    error(() => submit("stale", [shared]), 409);
+    expect(error(() => edit("a", { annotations: [mark] }, 1), 409)).toEqual({ current });
+    submit("shared", [current]);
+    const sibling = feed(0, 1, bob).submissions[0].entries[0];
+    expect(sibling).toMatchObject({
+      note: shared.note,
+      annotations: current.annotations,
+      changed: ["note", "annotations"],
+    });
+    expect(sibling.request).toBeUndefined();
   });
 });
 

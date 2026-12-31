@@ -19,12 +19,26 @@ describe("comparison space", () => {
         expect(layout.width).toBeGreaterThan(220);
         expect((width - layout.width) / 2 - layout.gap).toBeGreaterThan(8);
       }
-      expect(layout.height + 54 + (layout.fits ? 0 : 36)).toBeLessThan(640);
+      expect(layout.height + (layout.fits ? 76 : 64) + 24).toBeLessThanOrEqual(640);
     }
     const layout = compareLayout(desktop, phone, 3, false);
     expect(layout.fits).toBe(true);
-    expect(layout.height).toBeGreaterThan(600);
+    expect(layout.height).toBeGreaterThanOrEqual(600);
     expect(layout.width * 3 + layout.gap * 2).toBeLessThan(desktop.width);
+  });
+
+  it("uses the reclaimed detail space on compact and desktop layouts", () => {
+    for (const [width, height, expectedWidth] of [
+      [320, 532, 202],
+      [390, 641, 320],
+      [1294, 681, 310],
+    ]) {
+      const strip = compareLayout({ width, height }, { width: 360, height: 618 }, 3, false);
+      expect(strip.width).toBeGreaterThanOrEqual(expectedWidth - 8);
+      expect(strip.height).toBeLessThanOrEqual(height - 64);
+    }
+    const single = compareLayout({ width: 320, height: 400 }, phone, 1, false, false);
+    expect(single.height).toBeCloseTo(376);
   });
 
   it("allows extra room for storyboard controls", () => {

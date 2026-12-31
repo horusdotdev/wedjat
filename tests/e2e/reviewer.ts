@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { Producer } from "./producer";
 
 export const note = (page: Page) => page.getByRole("textbox", { name: /note/i });
@@ -6,6 +6,15 @@ export const queue = (page: Page) => page.getByRole("navigation", { name: "Revie
 export const select = (page: Page, title: string) =>
   queue(page).getByRole("button", { name: title }).click();
 export const saved = (page: Page) => expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+// Locator.click treats scaled offsets as CSS pixels inside the guest iframe.
+// The bounding box is already in page coordinates, so use a real mouse hit there.
+export async function clickPreviewButton(button: Locator) {
+  await expect(button).toBeVisible();
+  await expect(button).toBeEnabled();
+  const { x, y, width, height } = (await button.boundingBox())!;
+  await button.page().mouse.click(x + width / 2, y + height / 2);
+}
 
 export async function preview(page: Page, count: number) {
   await page.getByRole("button", { name: "Choose feedback to send" }).click();

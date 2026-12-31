@@ -31,7 +31,7 @@ export function useStrip(
   { item: { variants, kind }, activeId, choices, onActive }: MediaStripProps,
   target: Size,
   expanded: boolean,
-  hasControls: boolean,
+  caption: boolean,
 ) {
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -50,13 +50,15 @@ export function useStrip(
   const layout = overview
     ? overviewLayout({ ...room, height: room.height - navigationHeight }, target, count)
     : compareLayout(
-        { width: room.width, height: room.height - (hasControls ? 52 : 0) },
+        { width: room.width, height: room.height - 60 },
         target,
         count,
         storyboard,
+        caption,
       );
   const scrollable = !expanded && !layout.fits;
   const animate = useRef(false);
+  const focusControl = useRef<string | null>(null);
 
   function show(next: number, smooth = false) {
     const variant = variants[next];
@@ -65,9 +67,59 @@ export function useStrip(
       if (scrollable && track.current) align(track.current, next, smooth);
       return;
     }
-    animate.current = smooth;
+    // Long smooth scrolls can take over a second for large review sets.
+    animate.current = smooth && Math.abs(next - index) === 1;
     setLast(variant.id);
     onActive(variant.id);
+  }
+
+  function reveal(next: number) {
+    show(next);
+    // A long description scrolls the card itself. Restore the whole preview
+    // before asking the renderer to start its visibility-gated clock.
+    track.current?.children[next]?.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function navigate(key: string, origin: Element) {
+    const row = track.current!;
+    const card = origin.closest(".media-card");
+    // On wide screens several cards are visible. Start from the focused one.
+    const from = card ? Array.from(row.children).indexOf(card) : index;
+    const next =
+      key === "Home"
+        ? 0
+        : key === "End"
+          ? count - 1
+          : (from + (key === "ArrowLeft" ? -1 : 1) + count) % count;
+    if (card) {
+      const control = [
+        ".media-expand",
+        ".media-choice",
+        ".media-playback",
+        "img[role=button]",
+        ".media-frames button:first-child",
+        ".media-frames button:last-child",
+      ].find((selector) => origin.matches(selector));
+      focusControl.current = control ?? ".media-expand";
+    } else if (origin.matches(".media-pages > button")) {
+      (origin.parentElement!.children[next] as HTMLElement).focus({ preventScroll: true });
+    }
+    if (overview) row.children[next].scrollTop = 0;
+    show(next, true);
+    if (next === index) focusDestination();
+  }
+
+  function focusDestination() {
+    const selector = focusControl.current;
+    focusControl.current = null;
+    const row = track.current;
+    if (!selector || !row) return;
+    const card = row.children[index];
+    const target =
+      card.querySelector<HTMLElement>(selector + ":not(:disabled)") ??
+      card.querySelector<HTMLElement>(".media-expand") ??
+      row;
+    target.focus({ preventScroll: true });
   }
 
   useLayoutEffect(() => {
@@ -89,6 +141,7 @@ export function useStrip(
 
   useLayoutEffect(() => {
     if (scrollable && track.current) align(track.current, index, animate.current);
+    focusDestination();
     animate.current = false;
   }, [scrollable, index, layout.card, layout.gap, room.width]);
 
@@ -119,7 +172,9 @@ export function useStrip(
       if (
         e.pointerType !== "mouse" ||
         e.button !== 0 ||
-        (e.target as Element).closest("button,video,.direction-description")
+        (e.target as Element).closest(
+          "button,video,.direction-description,[data-dragging-surface=true]",
+        )
       )
         return;
       drag = { id: e.pointerId, x: e.clientX, left: row!.scrollLeft, started: false };
@@ -148,8 +203,11 @@ export function useStrip(
     }
     function wheel(event: WheelEvent) {
       const card = overview && (event.target as Element).closest(".media-card");
+      const description = card && card.querySelector(".direction-description");
       if (
         (card && card.scrollHeight > card.clientHeight) ||
+        (description && description.scrollHeight > description.clientHeight) ||
+        event.defaultPrevented ||
         event.ctrlKey ||
         event.shiftKey ||
         event.deltaX ||
@@ -178,5 +236,17 @@ export function useStrip(
       row.removeEventListener("wheel", wheel);
     };
   }, [scrollable, layout.card, layout.gap, overview]);
-  return { root, track, navigation, index, layout, scrollable, show, storyboard };
+  return {
+    root,
+    track,
+    navigation,
+    index,
+    layout,
+    scrollable,
+    show,
+    reveal,
+    navigate,
+    storyboard,
+    compact: room.width < 600,
+  };
 }

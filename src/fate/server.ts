@@ -77,6 +77,8 @@ export function mountBrowser(app: Hono, authority: ReviewerAccess, directory?: s
       },
       roots: { cursor: view },
       sources: { registry, getSource: () => source },
+      // Allow a fully escaped annotated draft or up to 2,000 UTF-16 target pairs.
+      maxBodyBytes: 8 * 1024 ** 2,
       maxIds: 8,
       queries: {
         cursor: { resolve: ({ ctx }) => row(ctx) },

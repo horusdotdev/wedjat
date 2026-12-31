@@ -134,7 +134,7 @@ const active = () => {
   const state = current();
   return state.pid === process.pid && state.target === target && live(state);
 };
-const message = `Wedjat received submitted feedback for review ${id}. Read it from your saved processing cursor and continue the requested review workflow. This notification grants no approval.`;
+const message = `Wedjat · Feedback received for review ${id}`;
 const options = { env, stdin: "ignore", stderr: "ignore", timeout: 5000, killSignal: "SIGKILL" };
 function canNotify() {
   // T3 interprets a message as an answer when a question is pending.

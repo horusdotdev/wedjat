@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { cart, expect, payment, test } from "./fixtures";
-import { note, saved, select, send } from "./reviewer";
+import { clickPreviewButton, note, queue, saved, select, send } from "./reviewer";
 
 test("storyboard and draft survive keyboard navigation, zoom, rotation and viewport changes", async ({
   review,
@@ -85,7 +85,8 @@ test("sandboxed prototype retains its state during edits and cannot see the pare
   });
   const page = await visit(review);
   const frame = page.frameLocator("iframe");
-  await frame.getByRole("button", { name: "Pay" }).click();
+  await page.getByRole("button", { name: "Try", exact: true }).click();
+  await clickPreviewButton(frame.getByRole("button", { name: "Pay" }));
   await expect(frame.getByText("Paid privately")).toBeVisible();
   await note(page).fill("Payment flow complete");
   await saved(page);
@@ -145,10 +146,11 @@ test("combine directions, compare a flow and request variants without clearing c
     { id: "05", title: "Direction 05", artifacts: [], status: "failed" as const },
   ];
   await review.publish([cart, payment].map((item) => ({ ...item, kind: "concept", variants })));
-  const page = await visit(review);
+  const page = await visit(review, undefined, { viewport: { width: 1100, height: 780 } });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Expand Direction 03").click();
   const variant = page.getByRole("combobox", { name: "Variant" });
+  await variant.selectOption("03");
+  await button("Expand Direction 03").click();
   await variant.selectOption("01");
   await expect(page.getByRole("img", { name: "Direction 01" })).toBeVisible();
   await variant.selectOption("02");
@@ -219,6 +221,62 @@ test("a finding and its linked fix require independent decisions", async ({ revi
   const entries = (await review.read()).submissions[0].entries;
   expect(entries.find((e) => e.itemId === cart.id)?.decision).toBe("approve");
   expect(entries.find((e) => e.itemId === payment.id)?.decision).toBe("discard");
+  await queue(page).getByRole("button", { name: "Done 2", exact: true }).click();
   await select(page, cart.title);
   await expect(page.getByRole("button", { name: "Approved", exact: true })).toBeVisible();
+});
+
+test("viewing a suggestion and its frames leaves the draft unchanged until Choose", async ({
+  review,
+  visit,
+}) => {
+  const variants = Array.from({ length: 24 }, (_, i) => ({
+    id: "v" + (i + 1),
+    title: "Checkout summary and promotional code — V" + (i + 1) + " details",
+    artifacts: i === 21 ? ["before.png", "after.png", "before.png"] : ["before.png"],
+  }));
+  await review.publish({
+    ...cart,
+    kind: "concept",
+    variants,
+    suggestion: { choices: ["v22"], reason: "Keeps savings visible." },
+  });
+  const page = await visit(review, undefined, {
+    viewport: { width: 360, height: 800 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: "no-preference",
+  });
+  const title = variants[21].title;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const picker = page.getByRole("button", { name: /^Browse variants/ });
+  const sendButton = page.getByRole("button", { name: /^Send feedback/ });
+  await page.getByRole("button", { name: /^Suggested ·/ }).tap();
+  await button("View " + title).tap();
+  await expect(picker).toContainText("22 / 24");
+  await expect(picker).toContainText("V22 details");
+  await expect(button("Expand " + title)).toBeInViewport({ ratio: 1 });
+  await expect(sendButton).toBeDisabled();
+  await button("Expand " + title).tap();
+  await button("Next frame · " + title).tap();
+  await expect(picker).toContainText("Variant 22 of 24");
+  const frame = page.getByText("Frame 2 of 3", { exact: true });
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expect(button(title)).toContainText("Suggested");
+  await expect(button(title)).toContainText("Choose");
+  await expect(button(title)).toHaveAttribute("aria-pressed", "false");
+  await button("Close viewer").tap();
+  await expect(sendButton).toBeDisabled();
+  await button("Expand " + title).tap();
+  await button(title).tap();
+  await expect(button(title)).toContainText("Chosen");
+  await expect(button(title)).toContainText("Suggested");
+  await button("Close viewer").tap();
+  await expect(picker).toContainText("22 / 24");
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  await expect(button(title)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(title)).toContainText("Chosen");
+  await saved(page);
+  await send(page, 1);
+  expect((await review.read()).submissions[0].entries[0].choices).toEqual(["v22"]);
 });

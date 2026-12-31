@@ -1,0 +1,248 @@
+.note:has(.note-input) {
+  padding: 0 3px 0 14px;
+}
+.note-surface,
+.note-editor {
+  min-width: 0;
+  flex: 1;
+}
+.note .note-input {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  display: block;
+  width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  outline: none;
+  color: var(--ink);
+  caret-color: var(--accent);
+  font-size: 15px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.note-input::placeholder,
+.note-input[data-empty="true"]::before {
+  color: var(--muted);
+}
+.note-input[data-empty="true"]::before {
+  position: absolute;
+  content: attr(aria-placeholder);
+  pointer-events: none;
+}
+.note .note-input span {
+  font: inherit;
+}
+.note-input [data-lexical-decorator] {
+  display: inline-block;
+  max-width: calc(100% - 6px);
+  margin-inline: 3px;
+  vertical-align: top;
+  user-select: none;
+}
+.note-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: 100%;
+  border-radius: 9px;
+  padding: 0 6px 0 2px;
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--accent) 23%, transparent);
+}
+.note-tag:focus-visible {
+  outline-offset: -2px;
+}
+.note-tag .note-excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 17ch;
+}
+.note .note-tag svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+.note .note-tag .note-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 720;
+  line-height: 1;
+  height: 18px;
+  min-width: 18px;
+  padding: 0 4px;
+  letter-spacing: 0;
+  border-radius: 100px;
+  background: #6045e9;
+  color: white;
+}
+.note-tag[aria-current="true"] {
+  background: #6045e9;
+  color: white;
+  border-color: #6045e9;
+}
+.note .note-tag[aria-current="true"] .note-number {
+  background: white;
+  color: #6045e9;
+}
+
+.note-surface,
+.note-heading,
+.note-reason,
+.feedback-access {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.note-expand,
+.access-details button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+}
+.note-expand:hover,
+.access-details button:hover,
+.feedback-access {
+  background: var(--tint);
+}
+.note-surface:not(:focus-within):has(:placeholder-shown, [data-empty="true"]) .note-expand {
+  visibility: hidden;
+}
+.note-surface[role="dialog"] {
+  position: fixed;
+  inset: auto 0 0;
+  margin-inline: auto;
+  width: min(100%, 680px);
+  height: min(70dvh, 520px);
+  z-index: 1;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 0 0 100vmax #0007;
+  border-radius: 32px 32px 0 0;
+  padding: 18px 22px max(24px, env(safe-area-inset-bottom));
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+.note-heading {
+  justify-content: space-between;
+}
+.note-heading button {
+  padding: 10px 18px;
+  border-radius: 24px;
+  background: #6045e9;
+  color: white;
+  font-weight: 600;
+}
+.note-surface[role="dialog"] .note-editor,
+.note .note-surface[role="dialog"] .note-input {
+  min-height: 0;
+  max-height: none;
+  height: 100%;
+}
+.note .note-surface[role="dialog"] .note-input {
+  font-size: 16px;
+}
+.composer:has(.note-reason) {
+  height: auto;
+}
+.composer .note:has(.note-reason) {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--tint);
+  border-radius: 20px;
+}
+.note-surface:not([role]):has(.note-reason) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-block: 9px;
+  gap: 4px 8px;
+}
+.note-reason {
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+}
+.note-reason strong {
+  color: var(--ink);
+}
+.note-reason svg {
+  width: 16px;
+  height: 16px;
+}
+.note-reason ~ .note-expand {
+  grid-area: 1 / 2 / 3;
+}
+.note .note-input[readonly] {
+  user-select: text;
+  cursor: text;
+  caret-color: transparent;
+}
+.note .note-input[readonly]:focus-visible {
+  outline: 1px dashed var(--muted);
+  outline-offset: 1px;
+}
+/* The access button replaces the passive lock, never a recovery action. */
+.review-head:has(.feedback-access) .draft-status:not(:has(button)) {
+  display: none;
+}
+.feedback-access {
+  border-radius: 24px;
+  min-height: 40px;
+  padding-inline: 14px;
+  font-weight: 600;
+}
+.access-details {
+  width: min(318px, 94vw);
+  background: var(--paper);
+  border-radius: 21px;
+  padding: 18px 20px;
+  border: 1px solid var(--tint);
+  box-shadow: 0 10px 38px #0002;
+}
+.access-details button {
+  float: right;
+  margin: -8px -10px 0 0;
+}
+.access-details p {
+  margin-top: 9px;
+  color: var(--muted);
+}
+.shortcuts > div:has(.muted) {
+  flex-wrap: wrap;
+}
+.shortcuts dd.muted {
+  flex-basis: 100%;
+  margin-block: 5px 12px;
+}
+.shortcuts dd span {
+  align-self: center;
+}
+@media (max-width: 690px) {
+  .note:has(.note-input) {
+    padding-left: 12px;
+  }
+  .note .note-input {
+    font-size: 16px;
+  }
+  .feedback-access {
+    padding-inline: 11px;
+  }
+  .feedback-access span {
+    display: none;
+  }
+}

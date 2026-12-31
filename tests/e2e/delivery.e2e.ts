@@ -194,7 +194,7 @@ test("send one selected draft and keep the other private through reload", async 
   await sheet.getByRole("button", { name: "Clear selection" }).click();
   await expect(sheet.getByRole("button", { name: "Select changes" })).toBeDisabled();
   await sheet.getByRole("button", { name: "Select all" }).click();
-  await sheet.getByRole("checkbox", { name: "Include payment r1" }).uncheck();
+  await sheet.getByRole("checkbox", { name: "Include Checkout · Payment details" }).uncheck();
   await sheet.getByRole("button", { name: "Send 1 change", exact: true }).click();
   await expect(sheet).toBeHidden();
   const first = await review.read();
@@ -224,7 +224,7 @@ test("an arriving receipt during a retry press cannot send the unselected draft"
   await note(page).fill("Keep this private");
   await saved(page);
   const sheet = await preview(page, 2);
-  await sheet.getByRole("checkbox", { name: "Include payment r1" }).uncheck();
+  await sheet.getByRole("checkbox", { name: "Include Checkout · Payment details" }).uncheck();
   review.proxy.dropNextReceipt();
   await sheet.getByRole("button", { name: "Send 1 change" }).click();
   await expect(sheet.getByRole("button", { name: "Retry delivery" })).toBeVisible();

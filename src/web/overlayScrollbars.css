@@ -1,0 +1,70 @@
+/* Only the reviewer gets overlay scrollbars. Keep OS indicators when the user
+   has requested forced colors, and leave carousel pagination in charge of X. */
+@media (forced-colors: none) {
+  :root
+    :is(
+      .queue-groups,
+      .sheet,
+      .media-strip,
+      .overview-track .media-card,
+      .media-message span,
+      .note-input,
+      .context-actions,
+      .flow-items,
+      textarea
+    ) {
+    scrollbar-width: none;
+  }
+  :root
+    :is(
+      .queue-groups,
+      .sheet,
+      .media-strip,
+      .overview-track .media-card,
+      .media-message span,
+      .note-input,
+      .context-actions,
+      .flow-items,
+      textarea
+    )::-webkit-scrollbar {
+    display: none;
+  }
+}
+.overlay-thumb {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 4;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+}
+.overlay-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+.overlay-thumb[data-axis="x"]::before {
+  inset: 3px 0;
+}
+.overlay-thumb[data-active] {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .overlay-thumb[data-active] {
+    pointer-events: auto;
+  }
+  .overlay-thumb:hover::before,
+  .overlay-thumb[data-dragging]::before {
+    background: color-mix(in srgb, var(--ink) 60%, transparent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .overlay-thumb {
+    transition: opacity 180ms ease;
+  }
+  .overlay-thumb[data-active] {
+    transition-duration: 80ms;
+  }
+}

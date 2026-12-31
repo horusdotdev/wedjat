@@ -32,6 +32,7 @@ test("the compiled owner serves a directory as one authorized artifact", async (
   const frame = page.frameLocator("iframe");
   const button = frame.getByText("Next");
   await expect(button).toBeVisible();
+  await page.getByRole("button", { name: "Try", exact: true }).click();
   // Locator hit testing uses the unscaled iframe. Send a real mouse click at
   // the button's rendered bounds in the review page, then use the keyboard.
   const box = await button.boundingBox();

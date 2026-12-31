@@ -1,6 +1,6 @@
 {
   "name": "wedjat",
-  "version": "0.1.5",
+  "version": "0.1.11",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,10 +21,13 @@
     "test:isolation": "playwright test --config tests/isolation/playwright.config.ts && WEDJAT_COMPILED=1 playwright test --config tests/isolation/playwright.config.ts"
   },
   "dependencies": {
+    "@lexical/history": "0.54.0",
+    "@lexical/plain-text": "0.54.0",
     "@nkzw/fate": "3.10.0",
     "drizzle-orm": "0.45.4",
     "es-module-lexer": "2.3.2",
     "hono": "5.0.6",
+    "lexical": "0.54.0",
     "linkedom": "0.18.15",
     "lucide-react": "1.96.0",
     "parse5": "8.1.1",

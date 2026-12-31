@@ -30,6 +30,7 @@ if (route === "t3") origin = "http://localhost:" + new URL(review.origin).port;
 const invite = await review.invite({ author, access });
 if (
   access !== "view" &&
+  process.env.WEDJAT_WATCH_MODE !== "command" &&
   process.env.T3CODE_THREAD_ID?.trim() &&
   (route === "t3" || process.env.T3CODE_CLI_PATH)
 ) {

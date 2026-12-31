@@ -1,5 +1,13 @@
-import type { Item } from "../contracts";
+import type { Annotation, Item } from "../contracts";
 import type { ReactNode } from "react";
+
+export interface CommentControls {
+  annotations: Annotation[];
+  active?: Annotation;
+  onOpen: (mark: Annotation, rect: DOMRect) => void;
+  onClose: () => void;
+  onAnchor: (rect: DOMRect) => void;
+}
 
 export interface MediaStripProps {
   item: Item;
@@ -9,6 +17,7 @@ export interface MediaStripProps {
   activeId?: string;
   onActive: (variantId: string) => void;
   overviewAction?: ReactNode;
+  comments?: CommentControls;
 }
 
 export { default } from "./MediaStrip";

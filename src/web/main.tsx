@@ -12,27 +12,34 @@ import {
   ArrowRight,
   CalendarClock,
   Check,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   CircleCheck,
   Ellipsis,
-  Eye,
   GitFork,
   History as HistoryIcon,
+  Keyboard,
   Layers,
   ListFilter,
+  LoaderCircle,
+  LockKeyhole,
   Menu,
   MessageSquare,
   Moon,
   Send,
   Sparkles,
   Sun,
+  WifiOff,
   X,
 } from "lucide-react";
 import type { Item, Submission } from "../contracts";
 import { assetUrl, execute, initialize, subscribe } from "../fate/browser";
 import MediaStrip from "../media";
+import { useComments } from "./Comments";
+import NoteEditor, { FeedbackAccess, type NoteEditorHandle } from "./NoteEditor";
+import { Reed } from "./Reed";
 import { Press, Sheet } from "./controls";
 import {
   Bulk,
@@ -41,18 +48,32 @@ import {
   Flow,
   History,
   Mix,
+  Receipt,
   Recovery,
   Request,
   Revisions,
+  SaveNotice,
+  Shortcuts,
 } from "./dialogs";
-import { FilterForm, filtered, type Filters, Queue } from "./queue";
+import {
+  adjacent,
+  FilterForm,
+  filtered,
+  type Filters,
+  Queue,
+  reviewQueue,
+  queueTab,
+  type QueueTab,
+} from "./queue";
 import { context, describe, humanError, itemKey, ready, type Reply, Review } from "./review";
 import "./styles.css";
+import "./overlayScrollbars";
 
 type Panel =
   | "queue"
   | "filters"
   | "options"
+  | "shortcuts"
   | "request"
   | "history"
   | "revisions"
@@ -63,7 +84,10 @@ type Panel =
   | "flow"
   | "bulk";
 type BulkConfig = { action: BulkAction; items: Item[]; choice?: string };
-type FeedbackPanel = { type: "submit"; entries: Reply[] } | { type: "recover" };
+type FeedbackPanel =
+  | { type: "submit"; entries: Reply[] }
+  | { type: "recover" }
+  | { type: "receipt"; id: string };
 function initialTheme() {
   try {
     const saved = localStorage.getItem("wedjat:theme");
@@ -75,6 +99,32 @@ function bookmark(session: Review) {
   return (
     "wedjat:position:" +
     JSON.stringify([session.snapshot.review.id, session.snapshot.principal.author])
+  );
+}
+
+function initialScreen(session: Review) {
+  const { items } = session.snapshot;
+  const linked = new URLSearchParams(location.search).get("item");
+  const target = items.find((i) => i.id === linked);
+  if (target) return target;
+  let remembered: string | null = null;
+  try {
+    remembered = sessionStorage.getItem(bookmark(session));
+  } catch {}
+  const last = items.find((i) => i.id === remembered);
+  // Restore an unfinished edit, but avoid reopening last round's sent approval.
+  if (
+    last &&
+    (last.kind === "overview" ||
+      queueTab(session, last) === "todo" ||
+      session.status(itemKey(last)) !== "Sent")
+  )
+    return last;
+  return (
+    items.find((i) => i.kind === "overview") ??
+    reviewQueue(session, items).todo[0] ??
+    last ??
+    items[0]
   );
 }
 
@@ -101,6 +151,49 @@ function Description({ text, open }: { text: string; open: () => void }) {
   );
 }
 
+function DraftStatus({
+  status,
+  session,
+  recover,
+}: {
+  status: ReturnType<Review["status"]> | "Read only";
+  session: Review;
+  recover: () => void;
+}) {
+  const unsaved = [...session.pending.values()].some((p) => p.error || p.conflict !== undefined);
+  const noBackup = !session.journal.available && session.pending.size > 0;
+  const warning = [
+    unsaved && "Review pending edits · Retry or resolve",
+    noBackup && "No local backup · Export before leaving",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const retry = session.offline && !warning;
+  const action = warning || (retry && "Disconnected · Retry");
+  return (
+    <div className="draft-status" role="status" title={action || status}>
+      <span className="sr-only">{status}</span>
+      {action ? (
+        <button
+          type="button"
+          className="warning"
+          aria-label={action}
+          onClick={retry ? () => void session.refresh() : recover}
+        >
+          {retry ? <WifiOff /> : <AlertCircle />}
+        </button>
+      ) : (
+        <>
+          {status === "Saving…" && <LoaderCircle className="saving" />}
+          {status === "Saved" && <CircleCheck />}
+          {status === "Sent" && <CheckCheck />}
+          {status === "Read only" && <LockKeyhole />}
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReviewPage({ session }: { session: Review }) {
   useSyncExternalStore(session.subscribe, session.revision);
   const { review, principal, items } = session.snapshot;
@@ -110,35 +203,38 @@ function ReviewPage({ session }: { session: Review }) {
   const [feedback, setFeedback] = useState<FeedbackPanel>();
   const panel = activePanel ?? feedback?.type;
   const [filters, setFilters] = useState<Filters>({});
+  const [tab, setTab] = useState<QueueTab>("todo");
   const [editing, setEditing] = useState<Filters>({});
   const [bulk, setBulk] = useState<BulkConfig>();
   const pressedRetry = useRef<string>(undefined);
-  const [notice, setNotice] = useState("");
-  const note = useRef<HTMLTextAreaElement>(null);
+  const [notice, setNotice] = useState<string | Submission>("");
+  const note = useRef<NoteEditorHandle>(null);
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [pinned, pin] = useState<Item | undefined>(() => {
-    let remembered = "";
-    try {
-      remembered = sessionStorage.getItem(bookmark(session)) ?? "";
-    } catch {}
-    const selected = new URLSearchParams(location.search).get("item") ?? remembered;
-    return items.find((i) => i.id === selected) ?? items[0];
-  });
+  const [pinned, pin] = useState<Item | undefined>(() => initialScreen(session));
   const [active, setActive] = useState<string | undefined>(
     () => new URLSearchParams(location.search).get("variant") ?? undefined,
   );
   const remembered = useRef(new Map<string, string>());
   const item = pinned ?? items[0];
   const rows = filtered(session, filters);
+  const groups = reviewQueue(session, rows);
+  const visible = groups[tab];
   const canGiveFeedback = principal.roles.includes("feedback");
   const canEdit = !!item && session.canEdit(item);
   const canDecide = canEdit && principal.roles.includes("decide");
   const close = () => (activePanel ? setPanel(undefined) : setFeedback(undefined));
-  function announce(message: string) {
+  function announce(message: string | Submission) {
     setNotice(message);
     clearTimeout(timeout.current);
     timeout.current = setTimeout(() => setNotice(""), 4200);
   }
+  const { comments, editTag, popover } = useComments(
+    session,
+    canGiveFeedback && canEdit && item.kind !== "overview" && !session.revoked ? item : undefined,
+    note,
+    !!panel,
+    announce,
+  );
   function toggle() {
     setDark(!dark);
     try {
@@ -152,9 +248,6 @@ function ReviewPage({ session }: { session: Review }) {
       setActive(
         variant ?? remembered.current.get(itemKey(next)) ?? session.reply(next).choices?.[0],
       );
-      try {
-        sessionStorage.setItem(bookmark(session), next.id);
-      } catch {}
     },
     [session],
   );
@@ -165,10 +258,14 @@ function ReviewPage({ session }: { session: Review }) {
     },
     [item],
   );
-  function step(delta: number) {
-    if (!rows.length) return;
-    const index = rows.findIndex((i) => i.id === item?.id);
-    go(rows[index === -1 ? 0 : (index + delta + rows.length) % rows.length]);
+  function step(delta: 1 | -1) {
+    if (!item) return;
+    // Keep the stage pinned for notes and undo. On explicit navigation use
+    // the same priority order as the sidebar, even after a row leaves it.
+    const outsideOpenFilter =
+      filters.progress === "Open" && !visible.some((row) => row.id === item.id);
+    const target = adjacent(outsideOpenFilter ? items : visible, visible, item, delta);
+    if (target) go(target);
   }
   useEffect(() => {
     document.body.classList.toggle("dark", dark);
@@ -177,6 +274,13 @@ function ReviewPage({ session }: { session: Review }) {
   useEffect(() => {
     if (!pinned && item) pin(item);
   }, [pinned, item]);
+  // The initial screen can also have a private draft before the first navigation.
+  useEffect(() => {
+    if (!item) return;
+    try {
+      sessionStorage.setItem(bookmark(session), item.id);
+    } catch {}
+  }, [session, item?.id]);
   useEffect(() => {
     session.retry();
     const stop = subscribe(session.refresh, () => void session.refresh());
@@ -204,24 +308,70 @@ function ReviewPage({ session }: { session: Review }) {
       document.removeEventListener("visibilitychange", visible);
     };
   }, [session]);
+  function overlayOpen() {
+    return (
+      panel ||
+      popover ||
+      document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')
+    );
+  }
+  function sendShortcut(e: KeyboardEvent) {
+    if (
+      e.key !== "Enter" ||
+      !(e.metaKey || e.ctrlKey) ||
+      e.altKey ||
+      e.shiftKey ||
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.keyCode === 229
+    )
+      return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat && canGiveFeedback && session.feedbackCount && !session.sending)
+      void sendFeedback();
+  }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        !item ||
         session.revoked ||
-        panel ||
         e.defaultPrevented ||
-        e.metaKey ||
-        e.ctrlKey ||
+        e.isComposing ||
         e.altKey ||
-        e.target !== document.body
+        !(e.target instanceof Element) ||
+        e.target.closest('input, textarea, select, [contenteditable], [role="textbox"], video')
       )
         return;
-      if (e.key === "ArrowRight") step(1);
-      if (e.key === "ArrowLeft") step(-1);
-      if (e.key === "n" && canEdit) {
+      if (panel === "shortcuts" && e.key === "?" && !e.repeat && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
-        note.current?.focus();
+        return close();
       }
+      if (
+        overlayOpen() ||
+        document.querySelector('.comment-tools [aria-keyshortcuts="T"][aria-pressed="true"]')
+      )
+        return;
+      if (e.target === document.body && !e.metaKey && !e.ctrlKey) {
+        if (e.key === "ArrowRight") return step(1);
+        if (e.key === "ArrowLeft") return step(-1);
+      }
+      if (e.repeat) return;
+      if (e.metaKey || e.ctrlKey) return sendShortcut(e);
+      if (e.key === "?") {
+        e.preventDefault();
+        return setPanel("shortcuts");
+      }
+      if (!canEdit || e.shiftKey) return;
+      const letter = e.key.toLowerCase();
+      const tag = /^[1-9]$/.test(e.key) && comments?.annotations[Number(e.key) - 1];
+      if (tag) editTag(tag.id);
+      else if (letter === "n") note.current?.focus();
+      else if (letter === "v" && !overview) setPanel("request");
+      else if (letter === "x" && canDecide && !overview) toggleDecision("discard");
+      else if (letter === "y" && canApprove) toggleDecision("approve");
+      else return;
+      e.preventDefault();
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -248,7 +398,9 @@ function ReviewPage({ session }: { session: Review }) {
     <Queue
       session={session}
       current={item}
-      items={rows}
+      groups={groups}
+      tab={tab}
+      onTab={setTab}
       activeFilters={Object.values(filters).some(Boolean)}
       openFilters={openFilters}
       history={() => setPanel("history")}
@@ -273,8 +425,6 @@ function ReviewPage({ session }: { session: Review }) {
   const links = items.filter((i) => i.sourceId === item.id || i.id === item.sourceId);
   const reply = session.reply(item);
   const votes = reply.choices ?? [];
-  const status = session.status(key);
-  const unsaved = [...session.pending.values()].some((p) => p.error || p.conflict !== undefined);
   const count = session.feedbackCount;
   const sendLabel = session.sending
     ? session.batch
@@ -295,15 +445,15 @@ function ReviewPage({ session }: { session: Review }) {
         ? { decision: undefined, choices: undefined }
         : { decision: "choose", choices: [id] },
     );
+    if (tab === "later" || queueTab(session, item) === "todo") setTab("todo");
   }
   function sent(receipt: Submission) {
     setFeedback(undefined);
-    announce(
-      "Sent " + receipt.entries.length + " · " + new Date(receipt.submittedAt).toLocaleTimeString(),
-    );
+    announce(receipt);
   }
   async function sendFeedback(chooseSubset = false) {
     if (session.sending || session.revoked) return;
+    if (!chooseSubset && session.sendAllBlocked) return setFeedback({ type: "recover" });
     const entries = await session.prepareFeedback();
     if (session.revoked) return;
     if (!entries && session.pending.size) return setFeedback({ type: "recover" });
@@ -325,13 +475,33 @@ function ReviewPage({ session }: { session: Review }) {
       return;
     }
     setFilters(scope);
+    const scoped = reviewQueue(session, subset);
+    const nextTab = scoped.todo.length
+      ? "todo"
+      : scoped.later.length
+        ? "later"
+        : scoped.done.length
+          ? "done"
+          : "todo";
+    setTab(nextTab);
     close();
-    if (subset.length && !subset.find((i) => i.id === item.id)) go(subset[0]);
+    const matches = scoped[nextTab];
+    if (matches.length && !matches.some((i) => i.id === item.id)) go(matches[0]);
     else if (!subset.length) setPanel("queue");
   };
   const available = !!item.variants.length;
   const overview = item.kind === "overview";
-  const firstScreen = rows[0];
+  const canApprove =
+    canDecide &&
+    !overview &&
+    item.kind !== "concept" &&
+    (!available || item.variants.some((v) => v.role !== "before" && ready(item, v.id)));
+  function toggleDecision(decision: "approve" | "discard") {
+    session.edit(item, { decision: reply.decision === decision ? undefined : decision });
+    if (tab === "later" || queueTab(session, item) === "todo") setTab("todo");
+  }
+  const firstScreen = groups.todo[0] ?? groups.later[0] ?? groups.done[0];
+  const canStep = !overview && visible.some((row) => row.id !== item.id);
   return (
     <div className="app">
       <aside className="sidebar">{sidebar}</aside>
@@ -341,16 +511,38 @@ function ReviewPage({ session }: { session: Review }) {
             <Menu />
           </Press>
           <div className="head-copy">
-            <h1 title={item.title + " · " + context(item)}>{item.title}</h1>
+            <div className="head-title">
+              <h1 title={item.title + " · " + context(item)}>{item.title}</h1>
+              {hasUpdate && (
+                <button
+                  className="revision-update"
+                  onClick={() => go(latest)}
+                  aria-label={`Revision ${latest.revision} available · Review changes`}
+                >
+                  <span>New revision</span>
+                  <span>r{latest.revision}</span>
+                  <ChevronRight />
+                </button>
+              )}
+            </div>
             {!message && !overview && <small>{context(item)}</small>}
           </div>
+          {canGiveFeedback && (
+            <SaveNotice session={session} current={key} recover={() => setPanel("recover")} />
+          )}
           {canEdit && !overview && (
             <Press className="desktop" onPress={() => setPanel("request")}>
               <GitFork />
               {reply.request ? "Request added" : "Request variants"}
             </Press>
           )}
-          {!overview && rows.length > 1 && (
+          {canGiveFeedback && !canEdit && <FeedbackAccess />}
+          <DraftStatus
+            session={session}
+            status={canEdit ? session.status(key) : "Read only"}
+            recover={() => setPanel("recover")}
+          />
+          {canStep && (
             <Press label="Next item" className="icon mobile" onPress={() => step(1)}>
               <ChevronRight />
             </Press>
@@ -360,27 +552,8 @@ function ReviewPage({ session }: { session: Review }) {
           </Press>
           {message && <Description key={key} text={message} open={() => setPanel("description")} />}
         </header>
-        {session.offline && (
-          <button className="banner warning" onClick={() => void session.refresh()}>
-            Disconnected · Retry
-          </button>
-        )}
-        {hasUpdate && (
-          <button className="banner" onClick={() => go(latest)}>
-            Revision {latest.revision} available · Review changes <ChevronRight />
-          </button>
-        )}
-        {(item.finding ||
-          item.suggestion ||
-          previous ||
-          links.length > 0 ||
-          session.requested(item)) && (
+        {(item.finding || item.suggestion || previous || links.length > 0) && (
           <div className="context-actions">
-            {session.requested(item) && (
-              <button onClick={() => setPanel("history")}>
-                <Check /> Request sent
-              </button>
-            )}
             {item.finding && (
               <button onClick={() => setPanel("details")}>
                 {item.finding.severity} · Evidence
@@ -417,11 +590,18 @@ function ReviewPage({ session }: { session: Review }) {
               choices={votes}
               activeId={active}
               onActive={activate}
+              comments={comments}
               onChoose={canDecide && item.kind === "concept" ? choose : undefined}
               overviewAction={
                 overview &&
                 firstScreen && (
-                  <Press className="review-screens" onPress={() => go(firstScreen)}>
+                  <Press
+                    className="review-screens"
+                    onPress={() => {
+                      setTab(queueTab(session, firstScreen));
+                      go(firstScreen);
+                    }}
+                  >
                     Review screens <ArrowRight />
                   </Press>
                 )
@@ -436,14 +616,8 @@ function ReviewPage({ session }: { session: Review }) {
             <Press
               pressed={reply.decision === "approve"}
               className="approve"
-              disabled={
-                available && !item.variants.some((v) => v.role !== "before" && ready(item, v.id))
-              }
-              onPress={() =>
-                session.edit(item, {
-                  decision: reply.decision === "approve" ? undefined : "approve",
-                })
-              }
+              disabled={!canApprove}
+              onPress={() => toggleDecision("approve")}
             >
               <Check />
               {reply.decision === "approve" ? "Approved" : "Approve"}
@@ -451,53 +625,49 @@ function ReviewPage({ session }: { session: Review }) {
             <Press
               pressed={reply.decision === "discard"}
               className="discard"
-              onPress={() =>
-                session.edit(item, {
-                  decision: reply.decision === "discard" ? undefined : "discard",
-                })
-              }
+              onPress={() => toggleDecision("discard")}
             >
               <X />
               {reply.decision === "discard" ? "Discarded" : "Discard"}
             </Press>
           </div>
         )}
-        {unsaved && (
-          <button className="banner warning" onClick={() => setPanel("recover")}>
-            <AlertCircle />
-            Review pending edits · Retry or resolve
-          </button>
-        )}
-        {!session.journal.available && session.pending.size > 0 && (
-          <button className="banner warning" onClick={() => setPanel("recover")}>
-            No local backup · Export before leaving
-          </button>
-        )}
         {canGiveFeedback ? (
           <footer className="composer">
-            <div className="note">
-              <MessageSquare />
-              <textarea
-                aria-label={overview ? "General feedback" : "Note for " + item.title}
+            <div
+              className="note"
+              onKeyDownCapture={(event) => {
+                // Lexical consumes Enter at its root, before the window listener.
+                if (
+                  canEdit &&
+                  event.target instanceof Element &&
+                  event.target.matches('.note-input[data-composing="false"]') &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !overlayOpen()
+                )
+                  sendShortcut(event.nativeEvent);
+              }}
+            >
+              {canEdit && <MessageSquare />}
+              <NoteEditor
+                label={overview ? "General feedback" : "Note for " + item.title}
                 key={key}
                 ref={note}
-                rows={1}
-                placeholder={
-                  !canEdit
-                    ? "Decision access required"
-                    : overview
-                      ? "General feedback"
-                      : "Add a note…"
+                placeholder={overview ? "General feedback" : "Add a note…"}
+                decision={reply.decision}
+                disabled={!canEdit}
+                note={reply.note ?? ""}
+                annotations={reply.annotations ?? []}
+                activeId={comments?.active?.id}
+                onEdit={editTag}
+                onChange={(note, annotations, base) =>
+                  session.edit(item, { note, annotations }, base)
                 }
-                readOnly={!canEdit}
-                value={reply.note ?? ""}
-                maxLength={65536}
-                onChange={(e) => session.edit(item, { note: e.target.value })}
+                onConflict={announce}
                 onBlur={() => {
                   if (!session.pending.get(key)?.error) void session.flush(key);
                 }}
               />
-              {!canEdit ? <span>Read only</span> : status && <span role="status">{status}</span>}
             </div>
             <div
               className="send-actions"
@@ -510,7 +680,7 @@ function ReviewPage({ session }: { session: Review }) {
               <Press
                 className="primary submit"
                 label={sendLabel + (count ? " · " + count : "")}
-                disabled={!count || session.sending}
+                disabled={!count || session.sending || session.sendAllBlocked}
                 onPressStart={() => {
                   pressedRetry.current = session.batch?.retryKey;
                 }}
@@ -521,8 +691,8 @@ function ReviewPage({ session }: { session: Review }) {
                 onLongPress={() => void sendFeedback(true)}
               >
                 <Send />
-                <span>{sendLabel}</span>
-                {count || null}
+                <span className="send-label">{sendLabel}</span>
+                {count > 0 && <span className="send-count">{count > 99 ? "99+" : count}</span>}
               </Press>
               <Press
                 className="primary icon send-options"
@@ -539,10 +709,22 @@ function ReviewPage({ session }: { session: Review }) {
           <p className="muted readonly">View only</p>
         )}
       </main>
+      {popover}
       {notice && (
         <div className="receipt" role="status">
           <CircleCheck />
-          {notice}
+          {typeof notice === "string" ? (
+            notice
+          ) : (
+            <Receipt
+              session={session}
+              receipt={notice}
+              open={() => {
+                setFeedback({ type: "receipt", id: notice.id });
+                setNotice("");
+              }}
+            />
+          )}
         </div>
       )}
       {panel === "queue" && (
@@ -588,9 +770,7 @@ function ReviewPage({ session }: { session: Review }) {
               <Press
                 className="line"
                 onPress={() => {
-                  session.edit(item, {
-                    decision: reply.decision === "discard" ? undefined : "discard",
-                  });
+                  toggleDecision("discard");
                   close();
                 }}
               >
@@ -604,11 +784,12 @@ function ReviewPage({ session }: { session: Review }) {
               className="line"
               onPress={() => {
                 session.edit(item, { decision: reply.decision === "defer" ? undefined : "defer" });
+                setTab("todo");
                 close();
               }}
             >
               <CalendarClock />
-              {reply.decision === "defer" ? "Resume item" : "Defer item"}
+              {reply.decision === "defer" ? "Resume item" : "Save for later"}
             </Press>
           )}
           {items.some((i) => i.kind !== "overview") && (
@@ -623,13 +804,17 @@ function ReviewPage({ session }: { session: Review }) {
           </Press>
           <Press className="line" onPress={() => setPanel("history")}>
             <MessageSquare />
-            Feedback history
+            Feedback history{session.requested(item) && " · Request sent"}
+          </Press>
+          <Press className="line" onPress={() => setPanel("shortcuts")}>
+            <Keyboard />
+            Keyboard shortcuts
           </Press>
           <Press className="line" onPress={toggle}>
             {dark ? <Sun /> : <Moon />}
             {dark ? "Light mode" : "Dark mode"}
           </Press>
-          {!overview && rows.length > 1 && (
+          {canStep && (
             <div className="sheet-actions">
               <Press onPress={() => step(-1)}>
                 <ChevronLeft />
@@ -669,6 +854,24 @@ function ReviewPage({ session }: { session: Review }) {
                 {describe({ decision: "choose", choices: item.suggestion.choices }, item)}
               </h3>
               <p>{item.suggestion.reason}</p>
+              {item.suggestion.choices.map((id) => {
+                const variant = item.variants.find((candidate) => candidate.id === id);
+                if (!variant || !ready(item, id)) return null;
+                return (
+                  <Press
+                    key={id}
+                    className="line"
+                    onPress={() => {
+                      comments?.onClose();
+                      activate(id);
+                      close();
+                    }}
+                  >
+                    <ArrowRight />
+                    View {variant.title}
+                  </Press>
+                );
+              })}
               {item.suggestion.downside && <p>Trade-off · {item.suggestion.downside}</p>}
               {item.suggestion.dissent && <p>Dissent · {item.suggestion.dissent}</p>}
               {item.suggestion.coverage && <p>Coverage · {item.suggestion.coverage}</p>}
@@ -680,6 +883,10 @@ function ReviewPage({ session }: { session: Review }) {
         <FeedbackSheet {...tools} entries={feedback.entries} sent={sent} />
       )}
       {panel === "history" && <History {...tools} />}
+      {!activePanel && feedback?.type === "receipt" && (
+        <History {...tools} receiptId={feedback.id} />
+      )}
+      {panel === "shortcuts" && <Shortcuts close={close} />}
       {panel === "recover" && <Recovery {...tools} />}
       {panel === "revisions" && <Revisions {...tools} item={item} go={go} />}
       {panel === "request" && <Request {...tools} item={item} active={active} />}
@@ -717,7 +924,7 @@ function Status({
 }) {
   return (
     <main className="empty">
-      <Eye />
+      <Reed />
       <h1>Wedjat</h1>
       <p role="status">{text}</p>
       {retry && <Press onPress={retry}>Retry</Press>}
@@ -727,6 +934,7 @@ function Status({
 }
 const root = createRoot(document.getElementById("root")!);
 async function start() {
+  document.body.classList.toggle("dark", initialTheme());
   root.render(<Status text="Opening review…" />);
   try {
     await initialize();

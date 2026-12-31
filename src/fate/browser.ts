@@ -74,7 +74,12 @@ export async function execute<C extends Read | Write>(command: C): Promise<Resul
   client ??= connect();
   const reply = (
     command.op === "saveDraft" || command.op === "submit"
-      ? await client.mutate!("write", command, new Set())
+      ? await client.mutate!("write", command, new Set()).catch((error) => {
+          // Fate batches simultaneous writes. A 413 rejects the entire request
+          // before dispatch, so retry each command once in its own transport.
+          if (error?.status !== 413) throw error;
+          return connect().mutate!("write", command, new Set());
+        })
       : await client.fetchQuery!("read", [], command)
   ) as Reply<C>;
   if (!reply.ok) throw Object.assign(new Error(reply.error.message), reply.error);

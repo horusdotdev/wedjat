@@ -4,10 +4,10 @@ const directions = [
   {
     id: "trip",
     title: "Share trip",
-    description: "The itinerary opens first. Switch to Ticket to share Nico’s seat.",
+    description: "The itinerary opens first. Swipe left to share Nico’s ticket.",
     walkthrough: [
       { target: "#open" },
-      { target: "#ticket", delayMs: 2000 },
+      { target: "#summary", delayMs: 2000, gesture: { from: [0.8, 0.5], to: [0.2, 0.5] } },
       { target: "#preview" },
     ],
     artifacts: ["examples/assets/trip.png"],
@@ -37,7 +37,7 @@ if (process.env.WAIT_FOR_PRODUCER === "1") {
   return { id: review.id, origin: review.origin, revision: items[0].revision };
 }
 
-// Render the same walkthrough with a different default in each direction.
+// Both walkthroughs use the same prototype with different starting selections.
 // Only the two local HTML files are staged. Published artifacts belong to the review.
 const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
 const { tmpdir } = await import("node:os");

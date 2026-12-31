@@ -4,7 +4,7 @@ import type { FeedbackPage, Snapshot } from "../../src/contracts";
 import type { PeerAnswer, PeerOffer } from "../../src/peer/types";
 import { cart, expect, payment, test } from "./fixtures";
 import { run } from "./producer";
-import { note, saved, send } from "./reviewer";
+import { clickPreviewButton, note, saved, send } from "./reviewer";
 
 test("loopback peers publish a directory and a still, then receive only their own feedback", async ({
   review,
@@ -87,7 +87,8 @@ test("loopback peers publish a directory and a still, then receive only their ow
     const button = frame.getByRole("button", { name: "Pay", exact: true });
     await expect(button).toHaveCSS("color", "rgb(20, 90, 50)");
     await expect(frame.getByRole("img", { name: "Price" })).toHaveJSProperty("naturalWidth", 390);
-    await button.click();
+    await page.getByRole("button", { name: "Try", exact: true }).click();
+    await clickPreviewButton(button);
     await expect(frame.getByRole("button", { name: "Paid" })).toBeVisible();
     await note(page).fill("Keep this interaction");
     await saved(page);

@@ -108,7 +108,8 @@ test("the overview stays keyboard-accessible but does not count toward bulk acti
   await expect(heading).toHaveText(payment.title);
   await page.keyboard.press("ArrowLeft");
   await expect(heading).toHaveText(cart.title);
-  const group = queue(page).getByRole("heading", { name: "Checkout", exact: true });
+  const group = queue(page).getByRole("button", { name: cart.title, exact: true });
+  await expect(group).toHaveAccessibleDescription("Checkout");
   await expect(group).toBeVisible();
   await expect(back(page).or(group).first()).toHaveAccessibleName("Overview");
   await back(page).press("Enter");

@@ -110,8 +110,10 @@
       .options button {
         flex: 1;
       }
-      .summary {
+      #summary {
         min-height: 98px;
+        touch-action: pan-y pinch-zoom;
+        user-select: none;
       }
       #message {
         overflow-wrap: anywhere;
@@ -151,13 +153,15 @@
         <button id="trip">Trip details</button>
         <button id="ticket">Ticket</button>
       </div>
-      <div class="summary">
-        <p><strong>Arrives in Madrid at 11:02</strong></p>
-        <p>Includes the route and times only. Your tickets stay private.</p>
-      </div>
-      <div class="summary" hidden>
-        <p><strong>Nico’s ticket · Coach 4 · Seat 12B</strong></p>
-        <p>Includes the boarding code for this seat. Your ticket stays private.</p>
+      <div id="summary">
+        <div>
+          <p><strong>Arrives in Madrid at 11:02</strong></p>
+          <p>Includes the route and times only. Your tickets stay private.</p>
+        </div>
+        <div hidden>
+          <p><strong>Nico’s ticket · Coach 4 · Seat 12B</strong></p>
+          <p>Includes the boarding code for this seat. Your ticket stays private.</p>
+        </div>
       </div>
       <label>Add a message<input placeholder="See you there!" maxlength="80" /></label>
       <button id="preview">Preview for Nico</button>
@@ -180,7 +184,7 @@
       const action = document.querySelector("#open");
       if (start === "ticket") action.textContent = "Send a ticket";
       const choices = document.querySelectorAll(".options button");
-      const summaries = document.querySelectorAll(".summary");
+      const summary = document.querySelector("#summary");
       function choose(id) {
         document.querySelector("#contents").textContent =
           id === "ticket"
@@ -188,11 +192,27 @@
             : "Itinerary only · No boarding pass";
         choices.forEach((button, index) => {
           button.setAttribute("aria-pressed", String(button.id === id));
-          summaries[index].hidden = button.id !== id;
+          summary.children[index].hidden = button.id !== id;
         });
       }
       choose(start);
       choices.forEach((button) => button.addEventListener("click", () => choose(button.id)));
+      let swipe;
+      summary.addEventListener("pointerdown", (event) => {
+        swipe = event;
+        if (event.isTrusted) summary.setPointerCapture(event.pointerId);
+      });
+      summary.addEventListener("pointercancel", () => {
+        swipe = undefined;
+      });
+      summary.addEventListener("pointerup", (event) => {
+        if (swipe?.pointerId !== event.pointerId) return;
+        const dx = event.clientX - swipe.clientX;
+        const dy = event.clientY - swipe.clientY;
+        swipe = undefined;
+        if (Math.abs(dx) > Math.max(40, Math.abs(dy))) choose(dx < 0 ? "ticket" : "trip");
+      });
+
       function showSheet() {
         journey.hidden = true;
         sheet.hidden = false;

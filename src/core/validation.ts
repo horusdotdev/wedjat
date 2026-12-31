@@ -75,14 +75,48 @@ const scope = z.strictObject({
   sheet: id.optional(),
   scenario: title.optional(),
 });
+const assetId = z.string().regex(/^[0-9a-f]{64}$/);
 const asset = z.strictObject({
-  id: z.string().regex(/^[0-9a-f]{64}$/),
+  id: assetId,
   mime: mimeType,
   size: natural,
 });
+const coordinate = z.number().min(0).max(1);
+const nonblank = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((value) => !!value.trim(), "Cannot be blank.");
+const annotation = z
+  .strictObject({
+    id,
+    variantId: id,
+    assetId,
+    x: coordinate,
+    y: coordinate,
+    width: coordinate,
+    height: coordinate,
+    text: nonblank(2000),
+    offset: natural,
+    screen: nonblank(256).optional(),
+    theme: z.enum(["light", "dark"]).optional(),
+  })
+  .refine(
+    ({ x, y, width, height }) =>
+      (width === 0) === (height === 0) && x + width <= 1 && y + height <= 1,
+    "Mark a point or a rectangle entirely inside the evidence.",
+  );
+const point = z.tuple([coordinate, coordinate]);
 const walkthroughStep = z.strictObject({
   target: z.string().trim().min(1, "Provide a CSS selector for one control.").max(200),
   delayMs: z.int().min(500).max(5000).default(1500),
+  gesture: z
+    .strictObject({
+      from: point,
+      to: point,
+      durationMs: z.int().min(200).max(3000).default(700),
+    })
+    .optional(),
 });
 const variant = z.strictObject({
   id,
@@ -139,6 +173,7 @@ export const command = z.discriminatedUnion("op", [
       decision: z.enum(["approve", "discard", "choose", "defer"]).optional(),
       choices: z.array(id).max(128).optional(),
       note: text.optional(),
+      annotations: z.array(annotation).max(64).optional(),
       request: request.optional(),
     }),
   }),

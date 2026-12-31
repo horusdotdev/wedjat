@@ -1,6 +1,6 @@
 // Trusted code in the opaque frame. Worker messages can be arbitrary structured
 // clones. Never parse markup, evaluate scripts, or forward messages to the host.
-self.renderPreview = function (source, html, quiet, walkthrough, replay) {
+self.renderPreview = function (source, html, quiet, walkthrough) {
   const tags = new Set(
     (
       "html head body style main section article aside header footer nav div span a button " +
@@ -136,35 +136,91 @@ self.renderPreview = function (source, html, quiet, walkthrough, replay) {
   // Only the trusted frame can drive the published directions. The worker
   // receives ordinary events, never the selectors or a playback API.
   function play(steps) {
+    const cueMs = 400;
     let ready = false;
-    let visible = false;
+    let playing = false;
     let index = 0;
     let retries = 0;
     let timer;
+    let frame;
     let deadline;
-    let ring;
-    let remaining = (steps[0].delayMs ?? 1500) - 300;
+    let pulse;
+    let drag;
+    let remaining = (steps[0].delayMs ?? 1500) - cueMs;
+
+    // This layer belongs to the renderer. It is never mapped to a worker node
+    // and cannot take focus or intercept hits on the prototype beneath it.
+    const tip = document.createElement("wedjat-pointer");
+    tip.setAttribute("aria-hidden", "true");
+    tip.style.cssText =
+      "all:initial!important;position:fixed!important;z-index:2147483647!important;" +
+      "pointer-events:none!important;width:30px!important;height:30px!important;" +
+      "left:0!important;top:0!important;margin:-15px!important;mix-blend-mode:difference!important";
+    const shadow = tip.attachShadow({ mode: "closed" });
+    // Difference darkens light pixels and lightens dark ones, even on images.
+    // A soft shadow keeps the edge visible where mid-gray is near its inverse.
+    const dot = document.createElement("div");
+    dot.style.cssText =
+      "position:absolute;inset:0;border-radius:50%;background:#eee;opacity:.64;box-shadow:0 1px 4px #8888";
+    shadow.append(dot);
+
+    function place(x, y) {
+      tip.style.setProperty("transform", `translate3d(${x}px,${y}px,0)`, "important");
+    }
+    function clearCue() {
+      pulse?.cancel();
+      pulse = undefined;
+      delete tip.dataset.action;
+      tip.remove();
+    }
+    function pointer(type) {
+      const { node, x, y } = drag;
+      node.dispatchEvent(
+        new PointerEvent(type, {
+          pointerType: "touch",
+          pointerId: 1,
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0,
+        }),
+      );
+    }
     function stop() {
-      clearTimeout(timer);
-      ring?.cancel();
+      if (index >= steps.length) return;
       index = steps.length;
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      clearCue();
+      if (drag) pointer("pointercancel");
+      parent.postMessage({ type: "wedjat-walkthrough", state: "ended" }, "*");
     }
     function sync() {
       if (index >= steps.length || !ready) return;
-      if (reduced.matches && !replay) return stop();
-      if (!visible || document.hidden) {
-        if (timer !== undefined) remaining = Math.max(0, deadline - performance.now());
+      if (!playing || document.hidden) {
+        if (deadline !== undefined) remaining = Math.max(0, deadline - performance.now());
         clearTimeout(timer);
-        timer = undefined;
-        ring?.pause();
-      } else if (timer === undefined) {
-        ring?.play();
+        cancelAnimationFrame(frame);
+        deadline = undefined;
+        if (pulse?.playState === "running") pulse.pause();
+      } else if (deadline === undefined) {
+        if (pulse?.playState === "paused") pulse.play();
         deadline = performance.now() + remaining;
-        timer = setTimeout(advance, remaining);
+        if (drag) frame = requestAnimationFrame(move);
+        else timer = setTimeout(advance, remaining);
       }
     }
-    function target(selector) {
-      const matches = document.querySelectorAll(selector);
+    function point(rect, [x, y]) {
+      // The right and bottom edges are exclusive in elementFromPoint.
+      return {
+        x: rect.x + Math.min(rect.width - 0.01, rect.width * x),
+        y: rect.y + Math.min(rect.height - 0.01, rect.height * y),
+      };
+    }
+    function target(step) {
+      const matches = document.querySelectorAll(step.target);
       if (matches.length !== 1) return;
       const node = matches[0];
       if (
@@ -176,48 +232,76 @@ self.renderPreview = function (source, html, quiet, walkthrough, replay) {
         const style = getComputedStyle(element);
         if (style.opacity === "0" || style.visibility !== "visible") return;
       }
-      const { x, y, width, height } = node.getBoundingClientRect();
-      if (
-        width &&
-        height &&
-        node.contains(document.elementFromPoint(x + width / 2, y + height / 2))
-      )
-        return node;
+      const rect = node.getBoundingClientRect();
+      const start = point(rect, step.gesture?.from ?? [0.5, 0.5]);
+      if (rect.width && rect.height && node.contains(document.elementFromPoint(start.x, start.y)))
+        return { node, rect, start };
+    }
+    function next() {
+      clearCue();
+      if (index + 1 >= steps.length) return stop();
+      retries = 0;
+      remaining = (steps[++index].delayMs ?? 1500) - cueMs;
+      deadline = undefined;
+      sync();
+    }
+    function move() {
+      if (!drag.node.isConnected) return stop();
+      const { start, end, duration } = drag;
+      const fraction = Math.min(1, 1 - (deadline - performance.now()) / duration);
+      drag.x = start.x + (end.x - start.x) * fraction;
+      drag.y = start.y + (end.y - start.y) * fraction;
+      place(drag.x, drag.y);
+      if (end.x !== start.x || end.y !== start.y) pointer("pointermove");
+      if (fraction < 1) {
+        frame = requestAnimationFrame(move);
+      } else {
+        pointer("pointerup");
+        drag = undefined;
+        next();
+      }
     }
     function advance() {
-      timer = undefined;
+      deadline = undefined;
       try {
-        // Resolve again just before the click. A reactive prototype may
-        // redraw the control during the highlight or remove it entirely.
-        const node = target(steps[index].target);
-        if (!node) {
-          ring?.cancel();
-          ring = undefined;
+        // Resolve again just before acting. A reactive prototype may redraw
+        // the control during the cue or remove it entirely.
+        const step = steps[index];
+        const hit = target(step);
+        if (!hit) {
+          clearCue();
           if (++retries > 6) return stop();
           remaining = 100;
-        } else if (!ring) {
-          const highlight = "0 0 0 3px white, 0 0 0 7px #6844ed";
-          ring = node.animate(
-            {
-              boxShadow: reduced.matches ? [highlight, highlight] : ["none", highlight, highlight],
-            },
-            { duration: 300, fill: "forwards" },
-          );
-          remaining = 300;
+        } else if (!tip.isConnected) {
+          tip.dataset.action = step.gesture ? "gesture" : "tap";
+          place(hit.start.x, hit.start.y);
+          document.documentElement.append(tip);
+          if (!reduced.matches)
+            pulse = dot.animate(
+              { transform: ["scale(1.06)", "scale(.9)", "scale(1)"], opacity: [0.48, 0.72, 0.64] },
+              { duration: cueMs, easing: "ease-in-out" },
+            );
+          remaining = cueMs;
+        } else if (step.gesture) {
+          remaining = step.gesture.durationMs ?? 700;
+          drag = {
+            node: hit.node,
+            start: hit.start,
+            ...hit.start,
+            end: point(hit.rect, step.gesture.to),
+            duration: remaining,
+          };
+          pointer("pointerdown");
         } else {
-          ring.cancel();
-          ring = undefined;
           // A checkbox click also fires a synchronous trusted input event.
           // Only a real interaction outside this call should take over.
           activating = true;
           try {
-            node.click();
+            hit.node.click();
           } finally {
             activating = false;
           }
-          if (++index >= steps.length) return;
-          retries = 0;
-          remaining = (steps[index].delayMs ?? 1500) - 300;
+          return next();
         }
         sync();
       } catch {
@@ -226,14 +310,15 @@ self.renderPreview = function (source, html, quiet, walkthrough, replay) {
       }
     }
     document.addEventListener("visibilitychange", sync);
-    reduced.addEventListener("change", sync);
     return {
       stop,
       show(value) {
-        visible = value;
+        playing = value;
         sync();
       },
       painted() {
+        // A worker repaint replaces all children not present in its snapshot.
+        if (tip.dataset.action) document.documentElement.append(tip);
         if (!ready) {
           ready = true;
           sync();
@@ -319,7 +404,10 @@ self.renderPreview = function (source, html, quiet, walkthrough, replay) {
           playback &&
           !activating &&
           event.isTrusted &&
-          ["pointerdown", "click", "keydown", "focus", "input"].includes(type)
+          // Tabbing through the prototype (including Shift+Tab) only moves
+          // focus. A press, edit or command inside it takes over playback.
+          (["pointerdown", "click", "input"].includes(type) ||
+            (type === "keydown" && !["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)))
         )
           playback.stop();
         if (activating && type === "click" && event.target.closest("button")?.form)
@@ -377,7 +465,7 @@ self.renderPreview = function (source, html, quiet, walkthrough, replay) {
     if (source !== parent || data?.type !== "wedjat") return;
     if (options && (options.screen !== data.screen || options.theme !== data.theme))
       playback?.stop();
-    playback?.show(data.visible);
+    playback?.show(data.visible === true && data.playing === true);
     options = {
       type: "wedjat",
       screen: typeof data.screen === "string" ? data.screen : undefined,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { X } from "lucide-react";
+import { ReedTile } from "./Reed";
 
 type PressProps = {
   onPressStart?: () => void;
@@ -102,7 +103,10 @@ export function Sheet({
       <Modal className={"sheet" + (wide ? " wide" : "")}>
         <Dialog aria-label={title}>
           <div className="sheet-head">
-            <Heading slot="title">{title}</Heading>
+            <Heading slot="title">
+              {drawer && <ReedTile />}
+              {title}
+            </Heading>
             <Press className="icon" label="Close" disabled={locked} onPress={close}>
               <X />
             </Press>

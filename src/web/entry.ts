@@ -1,3 +1,5 @@
+import favicon from "../../assets/favicon.svg";
+
 // The participant route must never initialize a reviewer session, including
 // when the browser already has an authorized cookie for the same owner.
 if (location.pathname.endsWith("/try")) {
@@ -32,5 +34,10 @@ if (location.pathname.endsWith("/try")) {
   openLink();
 } else {
   document.title = "Wedjat";
+  const icon = document.createElement("link");
+  icon.rel = "icon";
+  icon.type = "image/svg+xml";
+  icon.href = favicon;
+  document.head.append(icon);
   void import("./main");
 }

@@ -40,7 +40,7 @@ To check the workflow without writing to the original skills, run `python3 examp
 
 ## product-concepts
 
-> For a Wedjat review, follow `docs/agents/setup.md` in the trusted `wedjat` checkout, then read `"$WEDJAT" docs product-concepts` and `"$WEDJAT" docs operations`. Their self-paced overview and private handoff take precedence over default walkthrough videos and inline delivery.
+> For a Wedjat review, follow `docs/agents/setup.md` in the trusted `wedjat` checkout, then read `"$WEDJAT" docs product-concepts` and `"$WEDJAT" docs operations`. Publish a live walkthrough for each interactive overview direction. Each waits for the reviewer to press **Play**. Follow the private handoff guide.
 
 ## usability-review
 

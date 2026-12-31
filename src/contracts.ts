@@ -32,6 +32,13 @@ export interface WalkthroughStep {
   target: string;
   /** Wait before this action, including the first. Integer milliseconds from 500 to 5000. Default 1500. */
   delayMs?: number;
+  /** Omit to click. After the delay, drag linearly between [x, y] points relative to the target (0–1 from its top left). Use identical points to hold. */
+  gesture?: {
+    from: [number, number];
+    to: [number, number];
+    /** Integer milliseconds from 200 to 3000. Default 700. */
+    durationMs?: number;
+  };
 }
 export interface Variant {
   id: string;
@@ -99,10 +106,29 @@ export interface VariantRequest {
   count: number;
   variantId?: string;
 }
+/** On the enclosing item revision, in normalized coordinates from the asset's top left. */
+export interface Annotation {
+  id: string;
+  variantId: string;
+  assetId: string;
+  x: number;
+  y: number;
+  /** Both dimensions are zero for a point. */
+  width: number;
+  height: number;
+  /** Nonblank, up to 2,000 UTF-16 code units. */
+  text: string;
+  /** UTF-16 insertion index in the plain note (default empty). Ties use array order. */
+  offset: number;
+  screen?: string;
+  theme?: "light" | "dark";
+}
 export interface Feedback {
   decision?: Decision;
   choices?: string[];
   note?: string;
+  /** Up to 64 inline comments with distinct IDs, ordered by offset. */
+  annotations?: Annotation[];
   request?: VariantRequest;
 }
 export interface Draft extends DraftRef, Feedback {
@@ -114,6 +140,7 @@ export interface Entry extends Draft {
   changed: (keyof Feedback)[];
   previousSubmissionId?: string;
   requestId?: string;
+  /** Last submitted change to the plain note or its annotations. */
   noteOrigin?: { revision: number; version: number };
 }
 export interface Submission {

@@ -106,17 +106,26 @@ echo "$4" >> "$HOME/messages"
     existsSync(file("messages")) ? readFileSync(file("messages"), "utf8").trim().split("\n") : [];
   try {
     writeFileSync(file("demo.html"), "<button>Test</button>");
-    run(`const r=await wedjat.create({id:"example",title:"private-title"})
-      await r.publish({id:'hero', title:'private-item', kind:'proposal',
-        variants:[{id:'one', title:'One', artifacts:['demo.html']}]})`);
+    const assetId = run(`const r=await wedjat.create({id:"example",title:"private-title"})
+      const {items}=await r.publish({id:'hero', title:'private-item', kind:'proposal',
+        variants:[{id:'one', title:'One', artifacts:['demo.html']}]})
+      return items[0].variants[0].artifacts[0].id`);
     run(link, { REVIEWER_ACCESS: "view" });
     expect(watch("status")).toEqual({ active: false });
     expect(existsSync(state)).toBe(false);
+
+    for (const access of ["feedback", "decide"]) {
+      const url = run(link, { REVIEWER_ACCESS: access, WEDJAT_WATCH_MODE: "command" });
+      expect(new URL(url).hash.startsWith("#invite=")).toBe(true);
+      expect(existsSync(state)).toBe(false);
+    }
 
     const write = await reviewer(run(link));
     const initial = watch("status");
     expect(initial.active).toBe(true);
     expect(statSync(state).mode & 0o777).toBe(0o600);
+    run(link, { WEDJAT_WATCH_MODE: "command" });
+    expect(watch("status")).toEqual(initial);
     run(link, { REVIEWER_ORIGIN: "https://private.test" });
     expect(watch("start")).toEqual(initial);
     const redirect = () => run(watcher, { T3CODE_THREAD_ID: "other" });
@@ -126,7 +135,21 @@ echo "$4" >> "$HOME/messages"
     );
     expect(watch("status")).toEqual(initial);
 
-    const draft = { itemId: "hero", revision: 1, version: 0, note: "private-note" };
+    const annotations = [
+      {
+        id: "pin",
+        variantId: "one",
+        assetId,
+        x: 0.5,
+        y: 0.5,
+        width: 0,
+        height: 0,
+        text: "private-comment",
+        offset: 0,
+        screen: "private-screen",
+      },
+    ];
+    const draft = { itemId: "hero", revision: 1, version: 0, note: "private-note", annotations };
     await write({ op: "saveDraft", draft });
     await Bun.sleep(1150);
     expect(existsSync(file("checks"))).toBe(false);
@@ -143,12 +166,12 @@ echo "$4" >> "$HOME/messages"
     rmSync(file("question"));
     await until(() => messages().length === 1);
     expect(existsSync(file("failed"))).toBe(true);
-    expect(messages()[0]).toContain("review example");
+    expect(messages()).toEqual(["Wedjat · Feedback received for review example"]);
     expect(messages()[0]).not.toMatch(/private|invite|localhost/);
     expect(readFileSync(state, "utf8")).not.toMatch(/private|invite|delegated-task/);
     const read =
-      'const r=await wedjat.attach("example");return (await r.feedback.read()).submissions.map(s=>s.acknowledgedBy)';
-    expect(run(read)).toEqual([[]]);
+      'const r=await wedjat.attach("example");return (await r.feedback.read()).submissions.map(s=>[s.acknowledgedBy,s.entries[0].annotations])';
+    expect(run(read)).toEqual([[[], annotations]]);
 
     expect(watch("stop")).toEqual({ active: false });
     expect(existsSync(owner)).toBe(true);
@@ -164,7 +187,10 @@ echo "$4" >> "$HOME/messages"
     rmSync(file("busy"));
     await until(() => messages().length === 2);
     expect(messages()[0]).toBe(messages()[1]);
-    expect(run(read)).toEqual([[], []]);
+    expect(run(read)).toEqual([
+      [[], annotations],
+      [[], annotations],
+    ]);
 
     writeFileSync(file("settled"), "");
     await write({ op: "saveDraft", draft: { ...draft, version: 2, note: "private-later" } });

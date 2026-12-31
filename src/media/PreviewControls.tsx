@@ -1,4 +1,4 @@
-import { ChevronDown, Moon, Sun } from "lucide-react";
+import { ChevronDown, Layers, Moon, Sun } from "lucide-react";
 import { useCallback, useState } from "react";
 
 type Theme = "light" | "dark";
@@ -16,7 +16,13 @@ export function readOptions(html: string): Options {
   let themed = false;
   for (const meta of template.content.querySelectorAll("meta[name][content]")) {
     const value = meta.getAttribute("content")!.trim();
-    if (meta.getAttribute("name") === "wedjat-screen" && value && !screens.has(value)) {
+    // Keep every selectable state representable in an annotation.
+    if (
+      meta.getAttribute("name") === "wedjat-screen" &&
+      value &&
+      value.length <= 256 &&
+      !screens.has(value)
+    ) {
       screens.set(value, meta.getAttribute("data-label")?.trim() || value);
     }
     if (meta.getAttribute("name") === "wedjat-theme") {
@@ -39,7 +45,7 @@ export function currentScreen(options: Options, recentScreens: string[]) {
   return recentScreens.find((id) => options.screens.has(id)) ?? options.screens.keys().next().value;
 }
 
-export function usePreviewControls(defaultTheme?: string) {
+export function usePreviewControls(defaultTheme?: string, onChange?: () => void) {
   const [optionsByAsset, setOptionsByAsset] = useState(new Map<string, Options>());
   const [recentScreens, setRecentScreens] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>(defaultTheme === "dark" ? "dark" : "light");
@@ -47,7 +53,29 @@ export function usePreviewControls(defaultTheme?: string) {
     setOptionsByAsset((prev) => (prev.has(id) ? prev : new Map(prev).set(id, options)));
   }, []);
 
-  function controls(ids: string[], selectedScreens = recentScreens) {
+  function restore(screen?: string, value?: Theme) {
+    if (screen)
+      setRecentScreens((recent) =>
+        recent[0] === screen ? recent : [screen, ...recent.filter((id) => id !== screen)],
+      );
+    if (value) setTheme(value);
+  }
+
+  function state(id: string) {
+    const options = optionsByAsset.get(id);
+    if (options)
+      return {
+        screen: currentScreen(options, recentScreens),
+        theme: options.themed ? theme : undefined,
+      };
+  }
+
+  function controls(
+    ids: string[],
+    selectedScreens = recentScreens,
+    trying = false,
+    compact = false,
+  ) {
     const options: Options = { screens: new Map(), themed: false };
     for (const id of ids) {
       const item = optionsByAsset.get(id);
@@ -64,39 +92,61 @@ export function usePreviewControls(defaultTheme?: string) {
           <label className="media-screen">
             <select
               aria-label="Prototype screen"
-              value={currentScreen(options, selectedScreens)}
+              value={trying ? "" : currentScreen(options, selectedScreens)}
               onChange={(event) => {
-                const value = event.currentTarget.value;
-                setRecentScreens([value, ...recentScreens.filter((id) => id !== value)]);
+                onChange?.();
+                restore(event.currentTarget.value);
               }}
             >
+              {trying && (
+                <option value="" disabled hidden>
+                  Jump to…
+                </option>
+              )}
               {Array.from(options.screens, ([id, label]) => (
                 <option key={id} value={id}>
                   {label}
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" />
+            {compact ? <Layers aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           </label>
         )}
         {options.themed && (
           <div className="media-theme" role="group" aria-label="Prototype theme">
-            {(["light", "dark"] as const).map((value) => (
+            {compact ? (
               <button
-                key={value}
                 type="button"
-                aria-label={value === "light" ? "Light prototype" : "Dark prototype"}
-                title={value === "light" ? "Light prototype" : "Dark prototype"}
-                aria-pressed={theme === value}
-                onClick={() => setTheme(value)}
+                aria-label={theme === "light" ? "Dark prototype" : "Light prototype"}
+                title={theme === "light" ? "Switch to dark prototype" : "Switch to light prototype"}
+                onClick={() => {
+                  onChange?.();
+                  setTheme(theme === "light" ? "dark" : "light");
+                }}
               >
-                {value === "light" ? <Sun /> : <Moon />}
+                {theme === "light" ? <Sun /> : <Moon />}
               </button>
-            ))}
+            ) : (
+              (["light", "dark"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-label={value === "light" ? "Light prototype" : "Dark prototype"}
+                  title={value === "light" ? "Light prototype" : "Dark prototype"}
+                  aria-pressed={theme === value}
+                  onClick={() => {
+                    if (value !== theme) onChange?.();
+                    setTheme(value);
+                  }}
+                >
+                  {value === "light" ? <Sun /> : <Moon />}
+                </button>
+              ))
+            )}
           </div>
         )}
       </div>
     );
   }
-  return { controls, register, recentScreens, theme };
+  return { controls, register, recentScreens, theme, restore, state };
 }

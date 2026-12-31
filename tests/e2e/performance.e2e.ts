@@ -55,7 +55,7 @@ if (process.env.WEDJAT_MEASURE === "1")
       }).observe(eventTimingOptions);
       return { scroll, input, eventTiming };
     });
-    await button("Show Ticket first").tap();
+    await page.getByRole("combobox", { name: "Variant" }).selectOption("ticket");
     await expect(button("Ticket first")).toBeInViewport({ ratio: 1 });
     await button("Ticket first").tap();
     await saved(page);

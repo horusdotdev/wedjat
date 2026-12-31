@@ -36,7 +36,7 @@ export { AuthorityError };
 
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 const target = (row: Target) => JSON.stringify([row.itemId, row.revision, row.variantId ?? null]);
-const fields = ["note", "decision", "choices", "request"] as const;
+const fields = ["note", "annotations", "decision", "choices", "request"] as const;
 const changed = (next: Feedback, prior?: Feedback) =>
   fields.filter((k) => (k === "request" ? !!next.request : !same(next[k], prior?.[k])));
 // A cleared or deferred draft can still withdraw a previously submitted final decision.
@@ -49,7 +49,7 @@ const publisher = (actor: Principal) =>
 const unique = (items: string[]) => {
   if (items.length !== new Set(items).size) fail("Duplicate identifier.");
 };
-const overviewFormats = new Set([
+const previewFormats = new Set([
   "text/html",
   "image/png",
   "image/jpeg",
@@ -64,11 +64,31 @@ function checkOverview(item: Item) {
     if (
       (variant.status && variant.status !== "ready") ||
       variant.artifacts.length !== 1 ||
-      !overviewFormats.has(variant.artifacts[0].mime)
+      !previewFormats.has(variant.artifacts[0].mime)
     )
       fail(
         "Each overview variant needs one ready HTML prototype or PNG, JPEG, WebP or AVIF still.",
       );
+  }
+}
+function checkAnnotations(item: Item, { annotations, note = "", variantId }: DraftRef & Feedback) {
+  if (!annotations?.length) return;
+  unique(annotations.map((a) => a.id));
+  let offset = 0;
+  for (const mark of annotations) {
+    if (mark.offset < offset || mark.offset > note.length)
+      fail("Place annotations in order within the note.");
+    offset = mark.offset;
+    if (variantId && mark.variantId !== variantId)
+      fail("The annotation must refer to the current variant.");
+    const variant = item.variants.find((v) => v.id === mark.variantId);
+    const asset = variant?.artifacts.find((a) => a.id === mark.assetId);
+    if (
+      !asset ||
+      (variant?.status && variant.status !== "ready") ||
+      !previewFormats.has(asset.mime)
+    )
+      fail("Annotate a ready HTML prototype or PNG, JPEG, WebP or AVIF still on this revision.");
   }
 }
 function ensureScope(actor: Principal, itemId: string) {
@@ -369,9 +389,14 @@ export class Authority {
     if (!item) missing("Revision");
     if (
       item.kind === "overview" &&
-      (input.variantId || input.decision || input.choices || input.request)
+      (input.variantId ||
+        input.decision ||
+        input.choices ||
+        input.request ||
+        input.annotations?.length)
     )
       fail("An overview only accepts general notes.");
+    checkAnnotations(item, input);
     const exists = (id: string) =>
       item.variants.some((v) => v.id === id && (!v.status || v.status === "ready"));
     if (
@@ -398,11 +423,13 @@ export class Authority {
       stored = this.load(actor, key),
       current = stored.draft;
     authorizeDecision(actor, input, current, stored.previous?.entry);
-    const { choices, note, ...rest } = input;
+    const { choices, note, annotations, ...rest } = input;
     const next: Draft = {
       ...rest,
       ...(choices?.length ? { choices } : {}),
-      ...(note?.trim() ? { note } : {}),
+      // Even whitespace can separate inline annotations.
+      ...(note && (note.trim() || annotations?.length) ? { note } : {}),
+      ...(annotations?.length ? { annotations } : {}),
       author: actor.author,
       updatedAt: Date.now(),
       version: input.version + 1,
@@ -444,10 +471,11 @@ export class Authority {
       const entry: Entry = { ...draft, dirty: false, changed: changed(draft, previous?.entry) };
       if (previous) entry.previousSubmissionId = previous.id;
       if (draft.request) entry.requestId = randomUUID();
-      if (draft.note)
-        entry.noteOrigin = entry.changed.includes("note")
-          ? { revision: draft.revision, version: draft.version }
-          : previous?.entry.noteOrigin;
+      if (draft.note || draft.annotations)
+        entry.noteOrigin =
+          entry.changed.includes("note") || entry.changed.includes("annotations")
+            ? { revision: draft.revision, version: draft.version }
+            : previous?.entry.noteOrigin;
       entries.push(entry);
     }
     if (conflicts.length) conflict("Review changed entries before resubmitting.", { conflicts });
@@ -478,6 +506,7 @@ export class Authority {
         variantId: entry.variantId,
         decision: entry.decision,
         note: entry.note,
+        annotations: entry.annotations,
         choices: entry.choices,
         dirty: false,
         updatedAt: entry.updatedAt,

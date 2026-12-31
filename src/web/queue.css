@@ -1,0 +1,224 @@
+.queue-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
+  align-items: center;
+  column-gap: 3px;
+  padding-top: env(safe-area-inset-top);
+}
+.queue-head .brand {
+  padding: 0;
+  font-size: 20px;
+}
+.queue-head .press.icon {
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+  color: var(--muted);
+}
+.queue-head .press.accent {
+  color: var(--accent);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.queue-head .press[data-hovered] {
+  background: var(--wash);
+}
+.queue-head h2 {
+  font-size: 23px;
+  letter-spacing: -0.05em;
+  font-weight: 760;
+}
+.drawer .queue-head {
+  padding-top: 0;
+  grid-template-columns: minmax(0, 1fr) repeat(4, 44px);
+  column-gap: 0;
+  margin-inline-end: -6px;
+}
+.drawer .queue-head h2 {
+  grid-area: 1 / 1;
+  font-size: 20px;
+}
+.queue-progress {
+  padding: 1px 0 11px;
+}
+.queue-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 630;
+  font-variant-numeric: tabular-nums;
+}
+.queue-summary small {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-progress progress {
+  margin-top: 11px;
+}
+.queue .counts {
+  margin: 0;
+}
+
+.queue .queue-search {
+  min-height: 44px;
+  padding: 0 0 0 12px;
+  margin: 0 0 6px;
+  gap: 6px;
+}
+.queue-search input {
+  font-size: 16px;
+}
+.queue-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.queue-search span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.queue-search .press.icon {
+  background: transparent;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--muted);
+}
+
+.queue .queue-groups {
+  min-height: 0;
+  padding: 0 0 10px;
+  overflow-anchor: none;
+}
+.queue .overview-link {
+  margin-top: 0;
+}
+.queue .queue-groups h3 {
+  margin: 10px 8px 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.queue h3.up-next {
+  color: var(--accent);
+}
+.queue .queue-screen {
+  padding: 10px;
+  min-height: 60px;
+  border-radius: 16px;
+  gap: 10px;
+  margin-bottom: 3px;
+}
+.queue .queue-screen[aria-current]:not([data-next]) {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.queue-screen[aria-current]:not([data-next]) > svg:not(.queue-alert) {
+  color: var(--ink);
+}
+.queue .queue-screen .queue-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.queue-copy {
+  flex: 1;
+  min-width: 0;
+}
+.queue-copy strong {
+  display: block;
+  font-weight: 640;
+}
+.queue-screen .queue-copy small {
+  font-size: 12px;
+  letter-spacing: -0.01em;
+}
+.queue .queue-screen[data-next] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  color: var(--accent);
+}
+.queue-screen[data-next] :is(small, svg) {
+  color: inherit;
+}
+.queue .queue-screen[data-next] .queue-tile {
+  background: #664aec;
+  color: white;
+}
+.queue .queue-screen > svg {
+  width: 17px;
+}
+.queue .queue-screen .error,
+.queue .queue-screen .queue-alert {
+  color: var(--bad);
+}
+.queue-empty {
+  display: grid;
+  text-align: center;
+  justify-items: center;
+  padding: 32px 8px;
+}
+.queue .queue-empty h3 {
+  margin: 10px 0 4px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.queue-empty svg {
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+}
+.queue-empty .lucide-circle-check {
+  color: var(--ok);
+}
+.queue .queue-footer {
+  display: flex;
+  gap: 8px;
+  border-top: 1px solid var(--tint);
+  padding-block: 8px max(12px, env(safe-area-inset-bottom));
+}
+.queue .queue-groups:focus-visible {
+  outline-offset: -3px;
+}
+.queue-footer .press {
+  gap: 6px;
+  flex: auto;
+  padding-inline: 5px;
+  min-height: 44px;
+  font-size: 13px;
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
+  background: var(--soft);
+}
+.queue-footer .press svg {
+  width: 17px;
+}
+@media (max-width: 340px), (min-width: 951px) and (max-width: 1100px) {
+  .queue .queue-head h2 {
+    font-size: 18px;
+  }
+  .queue .queue-screen {
+    gap: 7px;
+    padding-inline: 6px;
+  }
+  .queue-footer .press {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+@media (max-height: 500px) {
+  .queue .queue-footer {
+    padding-block: 4px max(4px, env(safe-area-inset-bottom));
+  }
+  .queue .queue-progress {
+    padding-bottom: 4px;
+  }
+  .queue-progress progress {
+    margin-top: 4px;
+  }
+  .queue .brand {
+    min-height: 42px;
+  }
+}

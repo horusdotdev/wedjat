@@ -1,6 +1,7 @@
 import { version } from "../../package.json";
 import { wedjat } from "./client";
 import { runScript } from "./script";
+import { watch, watchUsage } from "./watch";
 const topics = [
   "setup",
   "product-concepts",
@@ -12,12 +13,13 @@ const topics = [
 ];
 const usage = `Wedjat ${version}
   wedjat run [script.js]  Execute trusted local JavaScript, or read stdin
+  ${watchUsage}
   wedjat serve ID         Own an existing review in the foreground
   wedjat types            Print the code mode TypeScript interface
   wedjat docs [topic]     Show examples or a built-in guide
   wedjat --version        Show the installed version`;
 
-async function main([command, arg]: string[]) {
+async function main([command, arg, ...options]: string[]) {
   switch (command) {
     case undefined:
     case "--help":
@@ -78,13 +80,19 @@ The coordinator can publish one kind:'overview' item for general notes.
 Use question for the introduction. Give each direction a description
 and one ready artifact. Each HTML overview variant requires walkthrough
 steps showing a real task from its starting state to a visible outcome:
-  walkthrough: [{target:'#open'}, {target:'#preview', delayMs:2000}]
+  walkthrough: [
+    {target:'#open'},
+    {target:'#slider', delayMs:2000, gesture:{from:[0.1,0.5], to:[0.9,0.5]}}
+  ]
 Use 1–16 steps. Each CSS selector (up to 200 characters) must match one
-visible, enabled control inside that preview. The wait before each step
-is 500–5000 ms, default 1500 ms. Avoid videos and demonstration timers.
-Verify each direction hands-off on the actual review. Playback runs once
-while visible, pauses when hidden and stops on input or reduced motion.
-Test manual takeover and Replay, which starts fresh.
+visible, enabled control inside that preview. Each step waits 500–5000 ms
+(default 1500) before clicking or starting a gesture. Gesture points are
+[x,y] fractions of the target from its top left, each from 0 to 1. Use
+equal points to hold or different points for a linear touch drag or swipe.
+Set gesture.durationMs to 200–3000 integer milliseconds (default 700).
+Avoid videos and demonstration timers. Verify each direction waits for
+Play in the actual review. Check visible taps and gestures, independent
+pause and resume, manual takeover and Replay from a fresh start.
 Omit steps from PNG, JPEG, WebP or AVIF stills and all detail items.
 Reuse HTML without steps on details. See wedjat docs product-concepts.
 Publish each product screen as a separate review item.
@@ -101,6 +109,8 @@ WEDJAT_HOME defaults to ~/.wedjat. WEDJAT_IDLE_MS defaults to 1800000.`,
       );
     case "types":
       return console.log(await Bun.file(import.meta.dir + "/wedjat.d.ts").text());
+    case "watch":
+      return watch(arg, options);
     case "peer-daemon":
       return (await import("../link/daemon")).runPeer(arg ? [arg] : []);
     case "serve":

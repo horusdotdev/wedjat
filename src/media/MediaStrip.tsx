@@ -7,18 +7,21 @@ import {
   Maximize,
   Minus,
   Plus,
-  RotateCcw,
   RotateCw,
   Sparkles,
   X,
 } from "lucide-react";
 import { Press } from "../web/controls";
+import { supportsComments, useCommentTools } from "./CommentTools";
 import { Evidence, label, Placeholder, ready } from "./Evidence";
+import { InlinePreview } from "./InlinePreview";
 import type { MediaStripProps } from "./index";
 import type { Size } from "./layout";
 import { usePreviewControls } from "./PreviewControls";
 import { useStrip } from "./useStrip";
 import { useViewer } from "./useViewer";
+import { position, shortNames, VariantPicker } from "./VariantPicker";
+import { useWalkthroughs } from "./Walkthroughs";
 import "./media.css";
 
 export default function MediaStrip(props: MediaStripProps) {
@@ -67,23 +70,54 @@ function Comparison(props: MediaStripProps) {
       (scope.width ? Math.round((scope.width * source.height) / source.width) || 1 : source.height),
   };
   const [frames, setFrames] = useState<number[]>([]);
-  const [replays, setReplays] = useState<{ count: number; screens: string[] }[]>([]);
-  const { controls, register, recentScreens, theme } = usePreviewControls(scope.theme);
-  // Replay just this direction from its starting screen. A subsequent
-  // explicit screen choice applies to the whole comparison again.
-  const screensFor = (i: number) => (replays[i]?.screens === recentScreens ? [] : recentScreens);
+  const comments = kind !== "overview" ? props.comments : undefined;
+  const mark = comments?.active;
+  const { controls, register, recentScreens, theme, restore, state } = usePreviewControls(
+    scope.theme,
+    mark && comments?.onClose,
+  );
   const assets = variants.map((variant, i) => variant.artifacts[frames[i] ?? 0]?.id);
-  const comparisonControls = controls(assets);
-  const { root, track, navigation, index, layout, scrollable, show, storyboard } = useStrip(
-    props,
+  const captioned = variants.length > 1 || (kind === "concept" && !!onChoose) || !!suggestion;
+  const reviewable = variants.map(
+    (variant, i) =>
+      !!comments && ready(variant) && supportsComments(variant.artifacts[frames[i] ?? 0]),
+  );
+  const {
+    root,
+    track,
+    navigation,
+    index,
+    layout,
+    scrollable,
+    show,
+    reveal,
+    navigate,
+    storyboard,
+    compact,
+  } = useStrip(
+    {
+      ...props,
+      onActive(id) {
+        if (mark && mark.variantId !== id) comments?.onClose();
+        props.onActive(id);
+      },
+    },
     target,
     expanded,
-    !!comparisonControls,
+    captioned,
   );
   const current = variants[index];
   const count = variants.length;
   const frame = frames[index] ?? 0;
+  const live = variants.some(
+    (variant, i) =>
+      ((!expanded && !scrollable) || index === i) &&
+      reviewable[i] &&
+      variant.artifacts[frames[i] ?? 0].mime === "text/html",
+  );
   const overview = kind === "overview" && !expanded;
+  const detail = !expanded && !overview;
+  const walkthroughs = useWalkthroughs(variants, recentScreens, index, reveal);
 
   // Keep the entire strip in the same DOM tree. Promoting it to the top layer
   // preserves iframe navigation, video playback, and storyboard positions.
@@ -95,7 +129,10 @@ function Comparison(props: MediaStripProps) {
       node.close();
       const origin = trigger.current;
       const card = track.current?.children[index];
-      const fallback = card?.querySelector<HTMLElement>(".media-expand") ?? track.current;
+      const fallback =
+        card?.querySelector<HTMLElement>(".media-expand") ??
+        node.querySelector<HTMLElement>(".stage-commands .media-expand") ??
+        track.current;
       const focus = origin && card?.contains(origin) ? origin : fallback;
       focus?.focus({ preventScroll: true });
     }
@@ -103,16 +140,50 @@ function Comparison(props: MediaStripProps) {
 
   // A full-resolution still may contain several image pixels per target CSS pixel.
   const viewerSize = sizes.get(current.artifacts[frame]?.id) ?? target;
-  const viewer = useViewer(expanded ? current.id : null, viewerSize);
+  const viewer = useViewer(expanded ? JSON.stringify([current.id, frame]) : null, viewerSize);
+  const inline = useCommentTools(
+    (expanded ? live : reviewable[index] || live) ? comments : undefined,
+    live,
+    expanded ? viewer.ink.zoom : undefined,
+    compact,
+  );
+  const trying = inline.tool === "try";
+
+  // Only a newly selected tag navigates. Subsequent text/geometry edits must
+  // leave the live preview, focus, and current crop alone.
+  useLayoutEffect(() => {
+    if (!mark) return;
+    const i = variants.findIndex((v) => v.id === mark.variantId);
+    const n = variants[i]?.artifacts.findIndex((a) => a.id === mark.assetId);
+    if (i < 0 || n < 0) return;
+    if ((frames[i] ?? 0) !== n) changeFrame(i, n);
+    else show(i);
+    restore(mark.screen, mark.theme);
+    inline.finish();
+  }, [mark?.id]);
+
+  useLayoutEffect(() => {
+    // Pressing a second still activates it on pointerdown. Keep an armed
+    // image cursor through that change until the drag commits.
+    if ((!live && (expanded || !reviewable[index] || trying)) || (live && inline.tool === "draw"))
+      inline.finish();
+  }, [expanded, index, frame, !!comments, live]);
 
   function open(i: number, element: HTMLElement | null) {
+    if (mark) comments?.onClose();
     trigger.current = element;
     show(i);
     viewer.setPan(false);
     setExpanded(true);
   }
+  function closeViewer() {
+    if (mark) comments?.onClose();
+    setExpanded(false);
+  }
   function changeFrame(i: number, n: number) {
     if (!variants[i].artifacts[n]) return;
+    if (mark?.variantId === variants[i].id && variants[i].artifacts[n].id !== mark.assetId)
+      comments?.onClose();
     show(i);
     setFrames((previous) => {
       const updated = previous.slice();
@@ -122,6 +193,7 @@ function Comparison(props: MediaStripProps) {
   }
   function keydown(event: KeyboardEvent) {
     if (
+      event.defaultPrevented ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
@@ -129,14 +201,14 @@ function Comparison(props: MediaStripProps) {
     )
       return;
     const key = event.key;
+    if (!expanded && inline.zoom > 1 && key.startsWith("Arrow")) return;
     if (expanded && event.shiftKey && key.startsWith("Arrow")) {
       viewer.move(
         key === "ArrowLeft" ? 60 : key === "ArrowRight" ? -60 : 0,
         key === "ArrowUp" ? 60 : key === "ArrowDown" ? -60 : 0,
       );
-    } else if (key === "ArrowLeft" || key === "ArrowRight") {
-      show((index + (key === "ArrowLeft" ? -1 : 1) + count) % count, true);
-    } else if (key === "Home" || key === "End") show(key === "Home" ? 0 : count - 1, true);
+    } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(key))
+      navigate(key, event.target as Element);
     else if (key === "PageDown" || key === "PageUp")
       changeFrame(index, frame + (key === "PageDown" ? 1 : -1));
     else if (!expanded) {
@@ -148,55 +220,74 @@ function Comparison(props: MediaStripProps) {
     else if (key === "0") viewer.zoom("fit");
     else if (key === "1") viewer.zoom("actual");
     else if (key === "r" || key === "R") viewer.rotate();
-    else if (key === "Escape") setExpanded(false);
-    else return;
+    else if (key === "Escape") {
+      if (mark) comments?.onClose();
+      else closeViewer();
+    } else return;
     event.preventDefault();
     event.stopPropagation();
   }
 
   const interactive =
     current.artifacts[frame] && !current.artifacts[frame].mime.startsWith("image/");
+  const names = shortNames(variants);
   const switcher = (
-    <div className="media-switcher">
-      {count > 1 ? (
-        <>
-          <button
-            type="button"
-            aria-label="Previous variant"
-            onClick={() => show((index + count - 1) % count, true)}
-          >
-            <ChevronLeft />
-          </button>
-          <select
-            aria-label="Variant"
-            value={current.id}
-            onChange={(e) => show(e.currentTarget.selectedIndex, true)}
-          >
-            {variants.map((variant) => (
-              <option key={variant.id} value={variant.id}>
-                {label(variant)}
-                {suggestion?.choices.includes(variant.id) && " · Suggested"}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            aria-label="Next variant"
-            onClick={() => show((index + 1) % count, true)}
-          >
-            <ChevronRight />
-          </button>
-        </>
-      ) : (
-        <strong>
-          {label(current)}
-          {suggestion?.choices.includes(current.id) && " · Suggested"}
-        </strong>
-      )}
-    </div>
+    <VariantPicker
+      variants={variants}
+      displayName={names[index]}
+      inline={detail}
+      index={index}
+      choices={choices}
+      suggested={suggestion?.choices}
+      show={show}
+    />
   );
-
-  const pagination = scrollable && (
+  // Keep actions tied to each card only when several previews are visible
+  // together. A scrolling strip has one stationary set for the active card.
+  const shared = detail && (scrollable || count === 1);
+  function expandButton(i: number) {
+    const name = label(variants[i]);
+    return (
+      ready(variants[i]) && (
+        <button
+          type="button"
+          className="media-expand"
+          aria-label={"Expand " + name}
+          title={"Expand " + name}
+          onClick={(event) => open(i, event.currentTarget)}
+        >
+          <Maximize />
+        </button>
+      )
+    );
+  }
+  function choice(i: number) {
+    const variant = variants[i];
+    if (kind !== "concept" || !onChoose || !ready(variant)) return null;
+    const selected = choices.includes(variant.id);
+    return (
+      <Press
+        className="media-choice"
+        label={label(variant)}
+        pressed={selected}
+        onPress={() => {
+          show(i);
+          onChoose(variant.id);
+        }}
+      >
+        <span className="media-check">{selected && <Check />}</span>
+        <span className="media-name">
+          <span>{selected ? "Chosen" : "Choose"}</span>
+          {expanded && suggestion?.choices.includes(variant.id) && (
+            <small>
+              <Sparkles /> Suggested
+            </small>
+          )}
+        </span>
+      </Press>
+    );
+  }
+  const pagination = overview && scrollable && (
     <div className="media-pages">
       {count <= 7
         ? variants.map((variant, i) => (
@@ -219,23 +310,25 @@ function Comparison(props: MediaStripProps) {
     <div ref={root} className="media-area">
       <dialog
         ref={dialog}
-        className="media-strip"
+        className={detail ? "media-strip detail-strip" : "media-strip"}
+        data-compact={detail && compact}
+        data-footer={shared && captioned}
         role={expanded ? "dialog" : "region"}
         aria-label={expanded ? "Preview · " + title : "Screen previews"}
         onKeyDown={keydown}
         onCancel={(e) => {
           e.preventDefault();
-          setExpanded(false);
+          closeViewer();
         }}
       >
         {expanded && (
           <div className="media-tools">
-            <button type="button" aria-label="Close viewer" onClick={() => setExpanded(false)}>
+            <button type="button" aria-label="Close viewer" onClick={closeViewer}>
               <X />
             </button>
             {switcher}
             <div className="media-zoom" hidden={!ready(current)}>
-              {interactive && (
+              {interactive && !live && (
                 <button
                   type="button"
                   aria-label="Pan preview"
@@ -283,12 +376,15 @@ function Comparison(props: MediaStripProps) {
             </div>
           </div>
         )}
-        {/* The walkthrough opens directly on the product. State and theme
-            shortcuts remain available in the expanded viewer. */}
-        {!overview &&
-          (expanded || scrollable
-            ? controls([assets[index]], screensFor(index))
-            : comparisonControls)}
+        {expanded && controls([assets[index]], walkthroughs.settings(index).recentScreens, trying)}
+        {detail && (
+          <div className="stage-commands">
+            {inline.tools}
+            {controls(scrollable ? [assets[index]] : assets, recentScreens, trying, compact)}
+            {inline.zoomControls}
+            {shared && expandButton(index)}
+          </div>
+        )}
         <div
           ref={track}
           className={overview ? "media-track overview-track" : "media-track"}
@@ -310,22 +406,26 @@ function Comparison(props: MediaStripProps) {
             const page = frames[i] ?? 0;
             const asset = variant.artifacts[page];
             const walkthrough =
-              kind === "overview" && asset?.mime === "text/html" ? variant.walkthrough : undefined;
+              liveOverview && asset?.mime === "text/html" && variant.walkthrough?.length;
             const pages = variant.artifacts.length;
             const selected = choices.includes(variant.id);
             const suggested = suggestion?.choices.includes(variant.id);
             const viewing = expanded && index === i;
             const available = ready(variant);
+            const html = asset?.mime === "text/html";
+            const settings = html ? state(asset.id) : undefined;
+            const size = sizes.get(asset?.id);
+            const editable =
+              (!expanded || (viewing && html)) && reviewable[i] && (html ? settings : size)
+                ? comments
+                : undefined;
+            const tool = html ? (trying ? "try" : "browse") : trying ? "browse" : inline.tool;
             const choose = kind === "concept" && onChoose && available;
-            const caption = !available || count > 1 || choose || suggested;
-            const description = (
-              <span className="media-name">
-                <span>{name}</span>
-                {suggested && (
-                  <small>
-                    <Sparkles /> Suggested
-                  </small>
-                )}
+            const caption = !available || count > 1 || choose || selected || suggested;
+            const identity = detail && !shared && caption && (
+              <span className="media-identity" title={name}>
+                {count > 1 && <small>{position(i, count)}</small>}
+                <strong>{names[i]}</strong>
               </span>
             );
             const openPreview = () => open(i, document.activeElement as HTMLElement);
@@ -343,13 +443,17 @@ function Comparison(props: MediaStripProps) {
                       : undefined
                 }
                 data-suggested={suggested}
+                data-playing={overview && walkthroughs.active === i}
+                onPointerDownCapture={() => {
+                  if (editable && !scrollable && i !== index) show(i);
+                }}
                 hidden={expanded && !viewing}
                 style={!expanded ? { width: layout.card } : undefined}
               >
                 <div
                   className="media-plane"
                   ref={viewing ? viewer.plane : undefined}
-                  data-pan={viewing && available && (viewer.pan || !interactive)}
+                  data-pan={viewing && available && !live && (viewer.pan || !interactive)}
                   style={
                     !expanded
                       ? {
@@ -364,31 +468,45 @@ function Comparison(props: MediaStripProps) {
                   }
                 >
                   {available ? (
-                    <div
-                      className="media-surface"
-                      ref={viewing ? viewer.surface : undefined}
-                      style={{
-                        ...(viewing ? viewerSize : target),
-                        scale: expanded ? undefined : layout.width / target.width,
-                      }}
+                    <InlinePreview
+                      key={asset.id}
+                      ref={i === index ? inline.preview : undefined}
+                      comments={editable}
+                      variantId={variant.id}
+                      assetId={asset.id}
+                      {...settings}
+                      room={layout}
+                      size={html ? target : (size ?? target)}
+                      tool={tool}
+                      onFinish={inline.finish}
+                      onMiss={html ? inline.miss : undefined}
+                      viewer={viewing && live ? viewer.ink : undefined}
+                      onScale={i === index ? inline.setZoom : undefined}
                     >
-                      <Evidence
-                        key={asset.id}
-                        asset={asset}
-                        url={assetUrl(asset.id)}
-                        {...target}
-                        walkthrough={walkthrough}
-                        replay={replays[i]?.count ?? 0}
-                        register={register}
-                        recentScreens={screensFor(i)}
-                        theme={theme}
-                        visible={index === i || (!expanded && !scrollable)}
-                        title={name + (pages > 1 ? " · Frame " + (page + 1) : "")}
-                        expanded={expanded}
-                        open={openPreview}
-                        onSize={(size) => rememberSize(asset.id, size)}
-                      />
-                    </div>
+                      <div
+                        className="media-surface"
+                        inert={!!editable && html && tool !== "try"}
+                        ref={viewing ? viewer.surface : undefined}
+                        style={{
+                          ...(viewing ? viewerSize : target),
+                          scale: expanded ? undefined : layout.width / target.width,
+                        }}
+                      >
+                        <Evidence
+                          asset={asset}
+                          url={assetUrl(asset.id)}
+                          {...target}
+                          {...(walkthrough ? walkthroughs.settings(i) : { recentScreens })}
+                          register={register}
+                          theme={theme}
+                          visible={index === i || (!expanded && !scrollable)}
+                          title={name + (pages > 1 ? " · Frame " + (page + 1) : "")}
+                          expanded={expanded}
+                          open={openPreview}
+                          onSize={(size) => rememberSize(asset.id, size)}
+                        />
+                      </div>
+                    </InlinePreview>
                   ) : (
                     <Placeholder variant={variant} />
                   )}
@@ -406,7 +524,7 @@ function Comparison(props: MediaStripProps) {
                           <ChevronLeft />
                         </button>
                         <span aria-live="polite">
-                          {page + 1} / {pages}
+                          Frame {page + 1} of {pages}
                         </span>
                         <button
                           type="button"
@@ -420,69 +538,51 @@ function Comparison(props: MediaStripProps) {
                     )}
                   </div>
                 )}
-                {!expanded && (
-                  <div className="media-caption">
-                    {choose ? (
-                      <Press
-                        className="media-choice"
-                        label={name}
-                        pressed={selected}
-                        onPress={() => {
-                          show(i);
-                          onChoose(variant.id);
-                        }}
-                      >
-                        <span className="media-check">{selected && <Check />}</span>
-                        {description}
-                      </Press>
-                    ) : overview ? (
-                      <h2>{name}</h2>
-                    ) : (
-                      caption && <strong title={name}>{description}</strong>
-                    )}
-                    {walkthrough?.length ? (
-                      <button
-                        type="button"
-                        aria-label={"Replay walkthrough · " + name}
-                        title={"Replay " + name + " from the start"}
-                        onClick={() =>
-                          setReplays((prior) => {
-                            const next = [...prior];
-                            next[i] = { count: (prior[i]?.count ?? 0) + 1, screens: recentScreens };
-                            return next;
-                          })
-                        }
-                      >
-                        <RotateCcw />
-                      </button>
-                    ) : null}
-                    {available && (
-                      <button
-                        type="button"
-                        className="media-expand"
-                        aria-label={"Expand " + name}
-                        title={"Expand " + name}
-                        onClick={openPreview}
-                      >
-                        <Maximize />
-                        {!caption && !overview && "Expand"}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {kind === "concept" && identity}
+                {!shared &&
+                  (!expanded || (viewing && (walkthrough || choose || selected || suggested))) && (
+                    <div className="media-caption">
+                      {choose ? (
+                        choice(i)
+                      ) : overview ? (
+                        <h2>{name}</h2>
+                      ) : (
+                        <>
+                          {kind !== "concept" && identity}
+                          {expanded && (selected || suggested) && (
+                            <span className="media-name">
+                              {selected && <span>Chosen</span>}
+                              {suggested && (
+                                <small>
+                                  <Sparkles /> Suggested
+                                </small>
+                              )}
+                            </span>
+                          )}
+                        </>
+                      )}
+                      {walkthrough ? walkthroughs.button(i) : null}
+                      {!expanded && expandButton(i)}
+                    </div>
+                  )}
                 {overview && <p className="direction-description">{variant.description}</p>}
               </div>
             );
           })}
         </div>
-        {overview ? (
+        {overview && (
           <div ref={navigation} className="overview-navigation">
             {pagination}
             {props.overviewAction}
           </div>
-        ) : (
-          pagination
         )}
+        {shared && captioned && (
+          <div className="variant-commands">
+            {switcher}
+            {choice(index)}
+          </div>
+        )}
+        {expanded && inline.tools}
       </dialog>
     </div>
   );

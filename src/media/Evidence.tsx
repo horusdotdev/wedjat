@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { CircleAlert, Clock3, RefreshCw } from "lucide-react";
-import type { Asset, Variant, WalkthroughStep } from "../contracts";
+import type { Asset, Variant } from "../contracts";
+import type { InteractivePreviewProps } from "../isolation";
 import type { Size } from "./layout";
 import { currentScreen, readOptions, type PrototypeSettings } from "./PreviewControls";
 
@@ -27,10 +28,10 @@ export function Placeholder({ variant }: { variant: Variant }) {
 }
 
 type PreviewProps = Size &
-  PrototypeSettings & {
+  PrototypeSettings &
+  Pick<InteractivePreviewProps, "walkthrough" | "playing" | "onWalkthroughEnd" | "expanded"> & {
     url: string;
     title: string;
-    walkthrough?: WalkthroughStep[];
     replay?: number;
   };
 
@@ -52,6 +53,9 @@ const Prototype = memo(function Prototype({
   theme,
   walkthrough,
   replay,
+  playing,
+  expanded,
+  onWalkthroughEnd,
 }: PreviewProps & { id: string }) {
   const [data, setData] = useState<LoadedPrototype>();
   const [failed, setFailed] = useState(false);
@@ -96,7 +100,9 @@ const Prototype = memo(function Prototype({
     <data.Preview
       key={replay}
       walkthrough={walkthrough}
-      replay={!!replay}
+      playing={playing}
+      expanded={expanded}
+      onWalkthroughEnd={onWalkthroughEnd}
       html={data.html}
       width={width}
       height={height}
@@ -154,6 +160,7 @@ export function Evidence({
         width={width}
         height={height}
         title={title}
+        expanded={expanded && visible}
         {...settings}
       />
     );
